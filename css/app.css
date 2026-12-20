@@ -97,3 +97,33 @@ nav .salir:hover{background:var(--zone)}
 .favbtn[aria-pressed="true"]{color:#c8321b;border-color:#f3c2bc}
 .vistas{color:var(--mute);font-size:14px}
 .fila.apagada img,.fila.apagada svg{filter:grayscale(1);opacity:.6}
+
+.opcion{display:flex !important;flex-direction:row !important;align-items:center;gap:10px;font-weight:400 !important;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.opcion input{width:auto;min-height:auto}
+.opcion:has(input:checked){border-color:#1450d2;background:rgba(20,80,210,.06)}
+.convs{display:grid;gap:8px}
+.conv{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;color:inherit;text-decoration:none}
+.conv:hover{border-color:#1450d2}
+.conv.nuevo{border-color:#1450d2;background:rgba(20,80,210,.05)}
+.conv.nuevo b{color:#1450d2}
+.cfoto{display:block;width:72px;height:54px;border-radius:8px;overflow:hidden;background:var(--zone)}
+.cfoto img,.cfoto svg{width:100%;height:100%;object-fit:cover;display:block}
+.cinfo{display:flex;flex-direction:column;min-width:0}
+.crol{color:var(--mute);font-size:13px}
+.cult{color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chora{font-size:12px;color:var(--mute);display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.chora i{font-style:normal;background:#1450d2;color:#fff;border-radius:999px;min-width:20px;padding:0 6px;text-align:center;font-weight:700}
+.chat{max-width:760px}
+.chead{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
+.burbujas{display:flex;flex-direction:column;gap:8px;height:min(58vh,520px);overflow-y:auto;background:var(--zone);border-radius:12px;padding:14px}
+.burbuja{max-width:78%;align-self:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:8px 12px}
+.burbuja.mia{align-self:flex-end;background:#1450d2;color:#fff;border-color:#1450d2;border-radius:14px 14px 4px 14px}
+.burbuja p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.burbuja .bcont{font-size:13px;opacity:.85;margin-top:4px}
+.burbuja span{display:block;font-size:11px;opacity:.7;margin-top:4px;text-align:right}
+.cenviar{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.cenviar textarea{flex:1;resize:vertical}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stats b{display:block;font-size:28px;font-family:Barlow Condensed,sans-serif}
+.stats span{font-size:13px;color:var(--mute)}

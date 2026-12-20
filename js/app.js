@@ -77,8 +77,8 @@ function requiereSesion() {
 async function pintarMenu() {
   let n = 0, pend = 0;
   if (usuario) {
-    const { count } = await sb.from('mensajes').select('id, anuncios!inner(user_id)', { count: 'exact', head: true })
-      .eq('anuncios.user_id', usuario.id).eq('leido', false);
+    const { count } = await sb.from('mensajes').select('id', { count: 'exact', head: true })
+      .eq('leido', false).neq('remitente_id', usuario.id).not('conversacion_id', 'is', null);
     n = count || 0;
     if (perfil && perfil.es_admin) {
       const r = await sb.from('denuncias').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente');
@@ -243,6 +243,11 @@ async function vistaAnuncio(id) {
   const fotos = (a.fotos || []).sort((x, y) => x.orden - y.orden);
   const mio = usuario && usuario.id === a.user_id;
   const adm = perfil && perfil.es_admin;
+  let convPrevia = null;
+  if (usuario && !mio) {
+    const { data: cv } = await sb.from('conversaciones').select('id').eq('anuncio_id', a.id).eq('comprador_id', usuario.id).maybeSingle();
+    convPrevia = cv ? cv.id : null;
+  }
   if (!mio && a.estado === 'activo') {
     const k = 'truckea-visto-' + a.id;
     try { if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, '1'); sb.rpc('sumar_visita', { p_id: a.id }).then(() => {}, () => {}); } } catch { /* sin almacenamiento */ }
@@ -272,14 +277,16 @@ async function vistaAnuncio(id) {
           <span style="color:var(--mute)">${vend && vend.es_profesional ? 'Profesional' : 'Particular'}${a.provincia ? ' · ' + esc(a.provincia) : ''}</span>
           ${a.telefono ? `<p style="margin:0">Teléfono: <a href="tel:${esc(a.telefono.replace(/\s/g, ''))}">${esc(a.telefono)}</a></p>` : ''}
           ${mio ? `<a class="btn" style="display:inline-flex;align-items:center;justify-content:center" href="/#editar/${a.id}">Editar mi anuncio</a>` : `
+          ${convPrevia ? `<a class="btn" style="display:inline-flex;align-items:center;justify-content:center" href="/#chat/${convPrevia}">💬 Ver mi conversación con el vendedor</a>` : `
           <form id="cform" class="contact">
             <b>Escribir al vendedor</b>
             <input id="cnombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
-            <input id="ccontacto" placeholder="Tu teléfono o email para que te responda" required maxlength="200">
+            <input id="ccontacto" placeholder="Tu teléfono (opcional)" maxlength="120" autocomplete="tel">
             <textarea id="ctexto" rows="3" required maxlength="2000">Hola, me interesa su ${esc(a.marca)} ${esc(a.modelo)}. ¿Sigue disponible?</textarea>
             <button class="btn" type="submit">Enviar mensaje</button>
+            <small style="color:var(--mute)">Se abrirá un chat con el vendedor aquí en Truckea. Te avisaremos por email cuando te responda.</small>
             <div id="cok"></div>
-          </form>`}
+          </form>`}`}
         </div>
         <div class="compartir">
           <a class="btn wa" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${a.marca} ${a.modelo}${a.anio ? ' ' + a.anio : ''} · ${eur(a.precio)}${a.provincia ? ' · ' + a.provincia : ''}\n${location.origin}/anuncio/${a.id}`)}">Compartir por WhatsApp</a>
@@ -299,11 +306,12 @@ async function vistaAnuncio(id) {
       e.preventDefault();
       if (!requiereSesion()) return;
       const btn = cf.querySelector('button'); btn.disabled = true;
-      const { data: nuevo, error } = await sb.from('mensajes').insert({ anuncio_id: a.id, remitente_id: usuario.id, nombre: $('cnombre').value.trim(), contacto: $('ccontacto').value.trim(), texto: $('ctexto').value.trim() }).select('id').single();
+      const { data: r, error } = await sb.rpc('iniciar_conversacion', { p_anuncio: a.id, p_texto: $('ctexto').value.trim(), p_nombre: $('cnombre').value.trim(), p_contacto: $('ccontacto').value.trim() });
       btn.disabled = false;
-      if (!error && nuevo) sb.functions.invoke('avisar-mensaje', { body: { mensaje_id: nuevo.id } }).catch(() => {});
-      $('cok').innerHTML = error ? `<p class="error">${esc(errorTexto(error))}</p>` : '<p class="ok">Mensaje enviado. El vendedor te contestará al teléfono o email que has dejado.</p>';
-      if (!error) cf.reset();
+      if (error) { $('cok').innerHTML = `<p class="error">${esc(error.message)}</p>`; return; }
+      sb.functions.invoke('avisar-mensaje', { body: { mensaje_id: r.mensaje_id } }).catch(() => {});
+      aviso('Mensaje enviado. Te avisaremos por email cuando te responda.');
+      location.href = '/#chat/' + r.conversacion_id;
     };
   }
   $('denunciar').onclick = () => abrirDenuncia(a.id);
@@ -435,10 +443,10 @@ async function vistaCuenta() {
     const [an, me, rec, al2] = await Promise.all([
       sb.from('anuncios').select('*, fotos(ruta,orden)').eq('user_id', usuario.id),
       sb.from('mensajes').select('*').eq('remitente_id', usuario.id),
-      sb.from('mensajes').select('*, anuncios!inner(user_id)').eq('anuncios.user_id', usuario.id),
+      sb.from('mensajes').select('*').neq('remitente_id', usuario.id),
       sb.from('alertas').select('*'),
     ]);
-    const datos = { exportado: new Date().toISOString(), cuenta: { email: usuario.email, creada: usuario.created_at }, perfil, anuncios: an.data, mensajes_enviados: me.data, mensajes_recibidos: (rec.data || []).map(({ anuncios, ...m }) => m), alertas: al2.data };
+    const datos = { exportado: new Date().toISOString(), cuenta: { email: usuario.email, creada: usuario.created_at }, perfil, anuncios: an.data, mensajes_enviados: me.data, mensajes_recibidos: rec.data, alertas: al2.data };
     const url = URL.createObjectURL(new Blob([JSON.stringify(datos, null, 2)], { type: 'application/json' }));
     const enl = document.createElement('a'); enl.href = url; enl.download = 'mis-datos-truckea.json'; enl.click(); URL.revokeObjectURL(url);
   };
@@ -488,6 +496,13 @@ async function vistaAdmin() {
     sb.from('anuncios').select('id,user_id,marca,modelo,estado,retirado_motivo,categoria,carroceria,fotos(ruta,orden)').in('estado', ['revision', 'retirado']).order('actualizado_en', { ascending: false }).limit(50),
     sb.from('anuncios').select('id,user_id,marca,modelo,estado,precio,provincia,creado_en,categoria,carroceria,fotos(ruta,orden)').order('creado_en', { ascending: false }).limit(60),
   ]);
+  const { data: bj } = await sb.from('bajas').select('motivo').gte('creado_en', new Date(Date.now() - 30 * 864e5).toISOString());
+  const cuenta = k => (bj || []).filter(x => x.motivo === k).length;
+  const resumenBajas = `<h2>Anuncios quitados (últimos 30 días)</h2><div class="stats">
+    <div><b>${cuenta('vendido_truckea')}</b><span>vendidos gracias a Truckea</span></div>
+    <div><b>${cuenta('vendido_otro')}</b><span>vendidos por otro medio</span></div>
+    <div><b>${cuenta('no_vender')}</b><span>ya no lo venden</span></div>
+    <div><b>${cuenta('otro')}</b><span>otro motivo</span></div></div>`;
   const err = den.error || rev.error || ult.error;
   if (err) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(err.message)}</p></div></section>`; return; }
   const todos = new Map();
@@ -501,6 +516,7 @@ async function vistaAdmin() {
   vista.innerHTML = `<section class="seccion"><div class="wrap admin">
     <h1>Panel de administrador</h1>
     <p class="sub">Solo lo ves tú. Al retirar un anuncio o bloquear a alguien, le llega un email con el motivo.</p>
+    ${resumenBajas}
     <h2>Denuncias pendientes (${den.data.length})</h2>
     ${den.data.length ? den.data.map(d => { const a = d.anuncios; return `<div class="admfila">
       <div><b>${a ? esc(a.marca + ' ' + a.modelo) : 'Anuncio borrado'}</b> <span class="estado ${a ? esc(a.estado) : ''}">${a ? (a.estado === 'revision' ? 'oculto' : esc(a.estado)) : ''}</span>
@@ -586,7 +602,7 @@ async function vistaPublicar(editId) {
       <div class="full"><b>Fotos</b> <small id="fcount"></small><div class="fotos" id="fotos" style="margin-top:8px"></div></div>
       <div class="full" id="pres"></div>
       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="submit" id="pguardar">${a ? 'Guardar cambios' : 'Publicar anuncio'}</button>${a ? `<a class="btn alt" style="display:inline-flex;align-items:center" href="/#mis-anuncios">Cancelar</a>` : ''}</div>
-      <p class="full" style="margin:0;font-size:13px;color:var(--mute)">Al publicar aceptas las <a href="legal/condiciones.html">condiciones de uso</a>.</p>
+      <p class="full" style="margin:0;font-size:13px;color:var(--mute)">Al publicar aceptas las <a href="/legal/condiciones.html">condiciones de uso</a>.</p>
     </form></div></section>`;
 
   const cascada = nivel => {
@@ -718,9 +734,8 @@ async function vistaMisAnuncios() {
           ${a.estado === 'activo' && !caducado(a) ? `<button class="btn alt" data-acc="pausar" data-id="${a.id}">Pausar</button>` : ''}
           ${a.estado === 'pausado' ? `<button class="btn alt" data-acc="activar" data-id="${a.id}">Activar</button>` : ''}
           ${caducado(a) || a.estado === 'activo' ? `<button class="btn alt" data-acc="renovar" data-id="${a.id}">Renovar 90 días</button>` : ''}
-          ${a.estado !== 'vendido' ? `<button class="btn alt" data-acc="vendido" data-id="${a.id}">Vendido</button>` : ''}
           `}
-          <button class="btn alt" data-acc="borrar" data-id="${a.id}">Borrar</button>
+          <button class="btn alt" data-acc="quitar" data-id="${a.id}">${a.estado === 'vendido' ? 'Borrar' : 'Quitar anuncio'}</button>
         </div>
       </div>`).join('')}</div>
     <p style="margin-top:20px"><a class="btn" style="display:inline-flex;align-items:center" href="/#publicar">Publicar otro anuncio</a></p>
@@ -728,6 +743,7 @@ async function vistaMisAnuncios() {
   $('lista').onclick = async e => {
     const b = e.target.closest('button[data-acc]'); if (!b) return;
     const id = b.dataset.id, acc = b.dataset.acc, a = data.find(x => x.id === id);
+    if (acc === 'quitar') { cuestionarioBaja(a); return; }
     if (acc === 'borrar') {
       $('dlgBody').innerHTML = `<div class="form estrecho" style="max-width:none"><h2 style="font-size:28px">¿Borrar este anuncio?</h2><p style="margin:0">Se borrarán el anuncio de ${esc(a.marca)} ${esc(a.modelo)} y sus fotos. No se puede deshacer.</p><div style="display:flex;gap:8px"><button class="btn" id="sib">Sí, borrar</button><button class="btn alt" id="nob">Cancelar</button></div></div>`;
       $('dlg').showModal();
@@ -754,23 +770,109 @@ async function vistaMisAnuncios() {
   };
 }
 
-/* ---------------- Mensajes recibidos ---------------- */
+/* ---------------- Quitar un anuncio (cuestionario) ---------------- */
+function cuestionarioBaja(a) {
+  const yaVendido = a.estado === 'vendido';
+  const op = [['vendido_truckea', 'Lo he vendido gracias a Truckea 🎉'], ['vendido_otro', 'Lo he vendido por otro medio'], ['no_vender', 'Ya no lo quiero vender'], ['otro', 'Otro motivo']];
+  $('dlgBody').innerHTML = `<form class="form estrecho" id="qform" style="max-width:none">
+    <h2 style="font-size:26px">${yaVendido ? 'Borrar el anuncio' : 'Quitar el anuncio'}</h2>
+    <p style="margin:0;color:var(--mute)">${esc(a.marca)} ${esc(a.modelo)} · ${eur(a.precio)}</p>
+    ${yaVendido ? '<input type="hidden" name="m" value="vendido_otro">' : `<fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:600;margin-bottom:6px">¿Por qué lo quitas?</legend>
+      ${op.map(([v, t]) => `<label class="opcion"><input type="radio" name="m" value="${v}" required> ${t}</label>`).join('')}</fieldset>`}
+    <label>¿Algo que nos quieras contar? <small>(opcional)</small><textarea id="qcom" rows="2" maxlength="500" placeholder="Nos ayuda a mejorar Truckea"></textarea></label>
+    <p id="qnota" style="margin:0;font-size:14px;color:var(--mute)">${yaVendido ? 'Se borrarán el anuncio y sus fotos. No se puede deshacer.' : ''}</p>
+    <div style="display:flex;gap:8px"><button class="btn" type="submit">${yaVendido ? 'Borrar' : 'Quitar anuncio'}</button><button class="btn alt" type="button" id="qno">Cancelar</button></div>
+    <div id="qres"></div></form>`;
+  $('dlg').showModal();
+  $('qno').onclick = () => $('dlg').close();
+  $('qform').onchange = () => {
+    const v = ($('qform').querySelector('[name=m]:checked') || {}).value;
+    if (!v || yaVendido) return;
+    $('qnota').textContent = v.startsWith('vendido') ? 'El anuncio quedará como vendido y dejará de verse. Avisaremos a quien lo tenga en favoritos.' : 'Se borrarán el anuncio y sus fotos. No se puede deshacer. Si solo quieres ocultarlo un tiempo, usa «Pausar».';
+  };
+  $('qform').onsubmit = async e => {
+    e.preventDefault();
+    const m = ($('qform').querySelector('[name=m]:checked') || $('qform').querySelector('[name=m]')).value;
+    const { data: hacer, error } = await sb.rpc('quitar_anuncio', { p_anuncio: a.id, p_motivo: m, p_comentario: $('qcom').value.trim() });
+    if (error) { $('qres').innerHTML = `<p class="error">${esc(error.message)}</p>`; return; }
+    if (hacer === 'borrar' || yaVendido) {
+      const rutas = (a.fotos || []).map(f => f.ruta);
+      const { error: e2 } = await sb.from('anuncios').delete().eq('id', a.id);
+      if (!e2 && rutas.length) await sb.storage.from('fotos').remove(rutas);
+      $('dlg').close(); aviso(e2 ? errorTexto(e2) : 'Anuncio borrado.');
+    } else {
+      $('dlg').close(); aviso(m === 'vendido_truckea' ? '¡Enhorabuena por la venta! Gracias por confiar en Truckea.' : '¡Enhorabuena por la venta!');
+    }
+    vistaMisAnuncios();
+  };
+}
+
+/* ---------------- Mensajes (chat) ---------------- */
 async function vistaMensajes() {
   if (!requiereSesion()) return;
-  const { data, error } = await sb.from('mensajes').select('id,nombre,contacto,texto,leido,creado_en,anuncio_id,anuncios!inner(marca,modelo,user_id)')
-    .eq('anuncios.user_id', usuario.id).order('creado_en', { ascending: false }).limit(200);
+  const [{ data: convs, error }, { data: pend }] = await Promise.all([
+    sb.from('conversaciones').select('id,anuncio_id,comprador_id,vendedor_id,ultimo_en,ultimo_texto,anuncios(marca,modelo,categoria,carroceria,fotos(ruta,orden))').order('ultimo_en', { ascending: false }).limit(200),
+    sb.from('mensajes').select('conversacion_id').eq('leido', false).neq('remitente_id', usuario.id).not('conversacion_id', 'is', null),
+  ]);
   if (error) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(error.message)}</p></div></section>`; return; }
+  const noLeidos = new Map(); (pend || []).forEach(m => noLeidos.set(m.conversacion_id, (noLeidos.get(m.conversacion_id) || 0) + 1));
+  const otros = [...new Set(convs.map(c => c.comprador_id === usuario.id ? c.vendedor_id : c.comprador_id))];
+  const { data: pf } = otros.length ? await sb.from('perfiles').select('id,nombre,empresa,es_profesional').in('id', otros) : { data: [] };
+  const nombre = new Map((pf || []).map(p => [p.id, p.es_profesional && p.empresa ? p.empresa : p.nombre || 'Usuario']));
+  const cuando = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }); };
   vista.innerHTML = `<section class="seccion"><div class="wrap" style="max-width:860px">
-    <h1>Mensajes de interesados</h1>
-    <p class="sub">${data.length ? 'Contesta directamente al teléfono o email que te han dejado.' : 'Aún no has recibido mensajes.'}</p>
-    <div class="lista">${data.map(m => `<div class="msg${m.leido ? '' : ' nuevo'}">
-      <b>${esc(m.nombre || 'Interesado')} · <a href="/anuncio/${m.anuncio_id}">${esc(m.anuncios.marca)} ${esc(m.anuncios.modelo)}</a></b>
-      <span style="color:var(--mute);font-size:14px">${new Date(m.creado_en).toLocaleString('es-ES')}${m.leido ? '' : ' · nuevo'}</span>
-      <p style="margin:0;white-space:pre-line">${esc(m.texto)}</p>
-      <p style="margin:0"><b>Contacto:</b> ${esc(m.contacto)}</p>
-    </div>`).join('')}</div></div></section>`;
-  const noLeidos = data.filter(m => !m.leido).map(m => m.id);
-  if (noLeidos.length) { await sb.from('mensajes').update({ leido: true }).in('id', noLeidos); pintarMenu(); }
+    <h1>Mensajes</h1>
+    <p class="sub">${convs.length ? 'Tus conversaciones con compradores y vendedores.' : 'Aún no tienes conversaciones. Cuando escribas a un vendedor o alguien te escriba por un anuncio tuyo, aparecerán aquí.'}</p>
+    <div class="convs">${convs.map(c => { const an = c.anuncios || {}; const soyV = c.vendedor_id === usuario.id; const n = noLeidos.get(c.id) || 0;
+      return `<a class="conv${n ? ' nuevo' : ''}" href="/#chat/${c.id}">
+        <span class="cfoto">${an.marca ? img(an, an.fotos) : ''}</span>
+        <span class="cinfo"><b>${esc(nombre.get(soyV ? c.comprador_id : c.vendedor_id) || 'Usuario')}</b> <span class="crol">${soyV ? 'interesado en tu' : 'vendedor del'} ${esc((an.marca || '') + ' ' + (an.modelo || ''))}</span>
+          <span class="cult">${esc(c.ultimo_texto || '')}</span></span>
+        <span class="chora">${cuando(c.ultimo_en)}${n ? `<i>${n}</i>` : ''}</span></a>`; }).join('')}</div>
+  </div></section>`;
+}
+
+let chatTimer = null;
+async function vistaChat(id) {
+  if (!requiereSesion()) return;
+  clearInterval(chatTimer);
+  const { data: c } = await sb.from('conversaciones').select('id,anuncio_id,comprador_id,vendedor_id,anuncios(id,marca,modelo,precio,estado,categoria,carroceria,fotos(ruta,orden))').eq('id', id).maybeSingle();
+  if (!c) { vista.innerHTML = '<section class="seccion"><div class="wrap"><h1>Conversación no encontrada</h1><a href="/#mensajes">Volver a mensajes</a></div></section>'; return; }
+  const soyV = c.vendedor_id === usuario.id, otro = soyV ? c.comprador_id : c.vendedor_id, an = c.anuncios || {};
+  const { data: po } = await sb.from('perfiles').select('nombre,empresa,es_profesional').eq('id', otro).maybeSingle();
+  const nomOtro = po ? (po.es_profesional && po.empresa ? po.empresa : po.nombre || 'Usuario') : 'Usuario';
+  vista.innerHTML = `<section class="seccion"><div class="wrap chat">
+    <p style="margin:0 0 10px"><a href="/#mensajes">← Todas las conversaciones</a></p>
+    <div class="chead">${an.marca ? `<a class="cfoto" href="/anuncio/${an.id}">${img(an, an.fotos)}</a>` : ''}
+      <div><b>${esc(nomOtro)}</b><br><span style="color:var(--mute);font-size:14px">${soyV ? 'Interesado en tu' : 'Vendedor del'} <a href="/anuncio/${an.id}">${esc((an.marca || '') + ' ' + (an.modelo || ''))}</a>${an.precio != null ? ' · ' + eur(an.precio) : ''}${an.estado && an.estado !== 'activo' ? ` · <span class="estado ${esc(an.estado)}">${esc(an.estado)}</span>` : ''}</span></div></div>
+    <div class="burbujas" id="burbujas" aria-live="polite"></div>
+    <form class="cenviar" id="cenviar"><textarea id="ctx" rows="2" maxlength="2000" placeholder="Escribe un mensaje…" required></textarea><button class="btn" type="submit">Enviar</button></form>
+    <p style="font-size:13px;color:var(--mute);margin:8px 0 0">Consejo: no envíes dinero por adelantado sin ver el vehículo y su documentación.</p>
+  </div></section>`;
+  let ultimoN = -1;
+  const pintar = async () => {
+    const { data: ms } = await sb.from('mensajes').select('id,remitente_id,texto,contacto,creado_en,leido').eq('conversacion_id', id).order('creado_en').limit(500);
+    if (!ms || ms.length === ultimoN) return;
+    const abajo = $('burbujas').scrollHeight - $('burbujas').scrollTop - $('burbujas').clientHeight < 60 || ultimoN < 0;
+    ultimoN = ms.length;
+    $('burbujas').innerHTML = ms.map(m => { const mioM = m.remitente_id === usuario.id;
+      return `<div class="burbuja${mioM ? ' mia' : ''}"><p>${esc(m.texto)}</p>${m.contacto ? `<p class="bcont">Contacto: ${esc(m.contacto)}</p>` : ''}<span>${new Date(m.creado_en).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${mioM && m.leido ? ' · leído' : ''}</span></div>`; }).join('');
+    if (abajo) $('burbujas').scrollTop = $('burbujas').scrollHeight;
+    if (ms.some(m => !m.leido && m.remitente_id !== usuario.id)) { await sb.rpc('marcar_leida', { p_conversacion: id }); pintarMenu(); }
+  };
+  await pintar();
+  chatTimer = setInterval(() => { if (!location.hash.startsWith('#chat/' + id)) { clearInterval(chatTimer); return; } if (!document.hidden) pintar(); }, 8000);
+  const enviar = async () => {
+    const t = $('ctx').value.trim(); if (!t) return;
+    const btn = $('cenviar').querySelector('button'); btn.disabled = true;
+    const { data: r, error } = await sb.rpc('enviar_mensaje', { p_conversacion: id, p_texto: t });
+    btn.disabled = false;
+    if (error) { aviso(error.message); return; }
+    $('ctx').value = ''; ultimoN = -2; await pintar(); $('burbujas').scrollTop = $('burbujas').scrollHeight;
+    sb.functions.invoke('avisar-mensaje', { body: { mensaje_id: r.mensaje_id } }).catch(() => {});
+  };
+  $('cenviar').onsubmit = e => { e.preventDefault(); enviar(); };
+  $('ctx').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !/Android|iPhone|iPad/i.test(navigator.userAgent)) { e.preventDefault(); enviar(); } };
 }
 
 /* ---------------- Acceso ---------------- */
@@ -783,7 +885,7 @@ function vistaEntrar(modo) {
       ${reg ? '<label>Nombre o empresa<input id="anombre" required maxlength="80" autocomplete="name"></label>' : ''}
       <label>Email<input id="aemail" type="email" required autocomplete="email"></label>
       <label>Contraseña<input id="aclave" type="password" required minlength="8" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
-      ${reg ? '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="acepto" required style="width:auto;min-height:auto;margin-top:4px"> <span>He leído y acepto las <a href="legal/condiciones.html">condiciones de uso</a> y la <a href="legal/privacidad.html">política de privacidad</a>.</span></label>' : ''}
+      ${reg ? '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="acepto" required style="width:auto;min-height:auto;margin-top:4px"> <span>He leído y acepto las <a href="/legal/condiciones.html">condiciones de uso</a> y la <a href="/legal/privacidad.html">política de privacidad</a>.</span></label>' : ''}
       <div id="ares"></div>
       <button class="btn" type="submit">${reg ? 'Crear cuenta' : 'Entrar'}</button>
       <p style="margin:0">${reg ? '¿Ya tienes cuenta? <a href="/#entrar">Entra aquí</a>' : '¿No tienes cuenta? <a href="/#registro">Créala gratis</a> · <button type="button" class="link" id="olvido">He olvidado la contraseña</button>'}</p>
@@ -865,6 +967,7 @@ async function router() {
   if (ruta === 'admin') return vistaAdmin();
   if (ruta === 'cuenta') return vistaCuenta();
   if (ruta === 'favoritos') return vistaFavoritos();
+  if (ruta === 'chat' && id) return vistaChat(id);
   if (ruta === 'entrar') return usuario ? (location.hash = '#mis-anuncios') : vistaEntrar('entrar');
   if (ruta === 'registro') return vistaEntrar('registro');
   if (ruta === 'nueva-clave') return vistaNuevaClave();
