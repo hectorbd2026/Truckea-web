@@ -1,0 +1,10 @@
+{
+  "cleanUrls": false,
+  "rewrites": [
+    { "source": "/anuncio/:id", "destination": "/index.html" },
+    { "source": "/sitemap.xml", "destination": "https://rdbwvkzjivknmzadffua.supabase.co/functions/v1/sitemap" }
+  ],
+  "redirects": [
+    { "source": "/:path*", "has": [{ "type": "host", "value": "truckea-web.vercel.app" }], "destination": "https://www.truckea.es/:path*", "permanent": true }
+  ]
+}

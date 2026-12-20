@@ -53,8 +53,8 @@ async function pintarMenu() {
     n = count || 0;
   }
   $('menu').innerHTML = usuario
-    ? `<a href="#">Comprar</a><a href="#mis-anuncios">Mis anuncios</a><a href="#mensajes">Mensajes${n ? ` (${n})` : ''}</a><button class="salir" id="salir" type="button">Salir</button><a href="#publicar" class="btn">Publicar anuncio</a>`
-    : `<a href="#">Comprar</a><a href="#entrar">Entrar</a><a href="#publicar" class="btn">Publicar anuncio</a>`;
+    ? `<a href="/#">Comprar</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a><button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
+    : `<a href="/#">Comprar</a><a href="/#entrar">Entrar</a><a href="/#publicar" class="btn">Publicar anuncio</a>`;
   const s = $('salir');
   if (s) s.onclick = async () => { await sb.auth.signOut(); aviso('Has cerrado sesión.'); location.hash = '#'; };
 }
@@ -172,14 +172,14 @@ async function vistaCatalogo() {
     const fijados = (fij.data || []).sort(() => Math.random() - .5).slice(0, 4);
     const total = (count || 0) + (zona ? (fij.data || []).length : 0);
     $('count').textContent = `${total} ${total === 1 ? 'vehículo' : 'vehículos'}${F.c !== 'todos' ? ' · ' + CATS[F.c].n.toLowerCase() : ''}`;
-    const tarjeta = a => `<a class="card${destacado(a) ? ' destacada' : ''}" href="#anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`;
+    const tarjeta = a => `<a class="card${destacado(a) ? ' destacada' : ''}" href="/anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`;
     if (!anadir) {
       $('zonaDest').hidden = !fijados.length;
       $('gridDest').innerHTML = fijados.map(tarjeta).join('');
     }
     const html = data.map(tarjeta).join('');
     if (anadir) $('grid').insertAdjacentHTML('beforeend', html);
-    else $('grid').innerHTML = html || (fijados.length ? '' : `<div class="empty" style="grid-column:1/-1"><h3 style="font-size:26px">No hay vehículos con estos filtros</h3><p>Prueba a quitar alguno, o sé el primero en anunciar el tuyo.</p><a class="btn" style="display:inline-flex;align-items:center" href="#publicar">Publicar anuncio</a></div>`);
+    else $('grid').innerHTML = html || (fijados.length ? '' : `<div class="empty" style="grid-column:1/-1"><h3 style="font-size:26px">No hay vehículos con estos filtros</h3><p>Prueba a quitar alguno, o sé el primero en anunciar el tuyo.</p><a class="btn" style="display:inline-flex;align-items:center" href="/#publicar">Publicar anuncio</a></div>`);
     $('mas').hidden = (F.pagina + 1) * POR_PAGINA >= (count || 0);
   };
 
@@ -200,13 +200,16 @@ async function vistaCatalogo() {
 /* ---------------- Ficha de un anuncio ---------------- */
 async function vistaAnuncio(id) {
   const { data: a, error } = await sb.from('anuncios').select('*, fotos(ruta,orden)').eq('id', id).maybeSingle();
-  if (error || !a) { vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>Anuncio no disponible</h1><p class="sub">Puede que se haya vendido o retirado.</p><a class="btn" style="display:inline-flex;align-items:center" href="#">Ver otros vehículos</a></div></section>`; return; }
+  if (error || !a) { vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>Anuncio no disponible</h1><p class="sub">Puede que se haya vendido o retirado.</p><a class="btn" style="display:inline-flex;align-items:center" href="/#">Ver otros vehículos</a></div></section>`; return; }
+  document.title = `${a.marca} ${a.modelo}${a.anio ? ' ' + a.anio : ''} en venta${a.provincia ? ' en ' + a.provincia : ''} · Truckea`;
+  const md = document.querySelector('meta[name=description]');
+  if (md) md.content = `${a.marca} ${a.modelo} (${a.carroceria}) por ${eur(a.precio)}${a.provincia ? ' en ' + a.provincia : ''}. ${String(a.descripcion || '').slice(0, 120)}`;
   const { data: vend } = await sb.from('perfiles').select('nombre,empresa,es_profesional,provincia').eq('id', a.user_id).maybeSingle();
   const fotos = (a.fotos || []).sort((x, y) => x.orden - y.orden);
   const mio = usuario && usuario.id === a.user_id;
   const filas = [['Categoría', CATS[a.categoria].s], [CATS[a.categoria].t, a.carroceria], ['Marca', a.marca], ['Modelo', a.modelo], ['Año', a.anio], ['Kilómetros', kmf(a.km)], ['Combustible', a.combustible], ['Provincia', a.provincia]].filter(r => r[1]);
   vista.innerHTML = `<section class="seccion"><div class="wrap">
-    <p style="margin:0 0 14px"><a href="#">← Volver al catálogo</a></p>
+    <p style="margin:0 0 14px"><a href="/#">← Volver al catálogo</a></p>
     <div class="ficha">
       <div class="galeria">
         <div class="grande" id="grande">${fotos.length ? `<img src="${esc(fotoURL(fotos[0].ruta))}" alt="${esc(a.marca + ' ' + a.modelo)}">` : art({ c: a.categoria, b: a.carroceria, col: colorDe(a.id) })}</div>
@@ -222,7 +225,7 @@ async function vistaAnuncio(id) {
           <b>${vend ? esc(vend.es_profesional && vend.empresa ? vend.empresa : vend.nombre || 'Vendedor') : 'Vendedor'}</b>
           <span style="color:var(--mute)">${vend && vend.es_profesional ? 'Profesional' : 'Particular'}${a.provincia ? ' · ' + esc(a.provincia) : ''}</span>
           ${a.telefono ? `<p style="margin:0">Teléfono: <a href="tel:${esc(a.telefono.replace(/\s/g, ''))}">${esc(a.telefono)}</a></p>` : ''}
-          ${mio ? `<a class="btn" style="display:inline-flex;align-items:center;justify-content:center" href="#editar/${a.id}">Editar mi anuncio</a>` : `
+          ${mio ? `<a class="btn" style="display:inline-flex;align-items:center;justify-content:center" href="/#editar/${a.id}">Editar mi anuncio</a>` : `
           <form id="cform" class="contact">
             <b>Escribir al vendedor</b>
             <input id="cnombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
@@ -317,7 +320,7 @@ async function vistaPublicar(editId) {
       <label class="full">Descripción<textarea id="pd" rows="5" maxlength="4000" placeholder="Estado, equipamiento, ITV, revisiones, neumáticos…"></textarea></label>
       <div class="full"><b>Fotos</b> <small id="fcount"></small><div class="fotos" id="fotos" style="margin-top:8px"></div></div>
       <div class="full" id="pres"></div>
-      <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="submit" id="pguardar">${a ? 'Guardar cambios' : 'Publicar anuncio'}</button>${a ? `<a class="btn alt" style="display:inline-flex;align-items:center" href="#mis-anuncios">Cancelar</a>` : ''}</div>
+      <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="submit" id="pguardar">${a ? 'Guardar cambios' : 'Publicar anuncio'}</button>${a ? `<a class="btn alt" style="display:inline-flex;align-items:center" href="/#mis-anuncios">Cancelar</a>` : ''}</div>
       <p class="full" style="margin:0;font-size:13px;color:var(--mute)">Al publicar aceptas las <a href="legal/condiciones.html">condiciones de uso</a>.</p>
     </form></div></section>`;
 
@@ -407,7 +410,7 @@ async function vistaPublicar(editId) {
         if (ins.error) { await sb.storage.from('fotos').remove([ruta]); throw ins.error; }
       }
       aviso(a ? 'Cambios guardados.' : '¡Anuncio publicado!');
-      location.hash = '#anuncio/' + anuncioId;
+      location.href = '/anuncio/' + anuncioId;
     } catch (err) {
       $('pres').innerHTML = `<p class="error">${esc(errorTexto(err))}</p>`;
       btn.disabled = false; btn.textContent = a ? 'Guardar cambios' : 'Publicar anuncio';
@@ -431,7 +434,7 @@ async function vistaMisAnuncios() {
     <p class="sub">${data.length ? `Tienes ${data.length} ${data.length === 1 ? 'anuncio' : 'anuncios'}. Puedes subir cada anuncio al primer puesto gratis una vez cada 24 horas.` : 'Todavía no has publicado ningún anuncio.'}</p>
     <div class="lista" id="lista">${data.map(a => `
       <div class="fila">
-        <a href="#anuncio/${a.id}">${img(a, a.fotos)}</a>
+        <a href="/anuncio/${a.id}">${img(a, a.fotos)}</a>
         <div>
           <h3>${esc(a.marca)} ${esc(a.modelo)}</h3>
           <div class="meta" style="color:var(--mute);font-size:14px">${eur(a.precio)} · ${esc(a.provincia)}</div>
@@ -441,7 +444,7 @@ async function vistaMisAnuncios() {
         </div>
         <div class="acciones">
           ${a.estado === 'retirado' ? '<span style="font-size:13px;color:var(--mute)">Retirado por incumplir las condiciones</span>' : `
-          <a class="btn alt" style="display:inline-flex;align-items:center" href="#editar/${a.id}">Editar</a>
+          <a class="btn alt" style="display:inline-flex;align-items:center" href="/#editar/${a.id}">Editar</a>
           ${a.estado === 'activo' && !caducado(a) ? subirBtn(a) : ''}
           ${a.estado === 'activo' && !caducado(a) ? `<button class="btn alt" data-acc="pausar" data-id="${a.id}">Pausar</button>` : ''}
           ${a.estado === 'pausado' ? `<button class="btn alt" data-acc="activar" data-id="${a.id}">Activar</button>` : ''}
@@ -451,7 +454,7 @@ async function vistaMisAnuncios() {
           <button class="btn alt" data-acc="borrar" data-id="${a.id}">Borrar</button>
         </div>
       </div>`).join('')}</div>
-    <p style="margin-top:20px"><a class="btn" style="display:inline-flex;align-items:center" href="#publicar">Publicar otro anuncio</a></p>
+    <p style="margin-top:20px"><a class="btn" style="display:inline-flex;align-items:center" href="/#publicar">Publicar otro anuncio</a></p>
   </div></section>`;
   $('lista').onclick = async e => {
     const b = e.target.closest('button[data-acc]'); if (!b) return;
@@ -492,7 +495,7 @@ async function vistaMensajes() {
     <h1>Mensajes de interesados</h1>
     <p class="sub">${data.length ? 'Contesta directamente al teléfono o email que te han dejado.' : 'Aún no has recibido mensajes.'}</p>
     <div class="lista">${data.map(m => `<div class="msg${m.leido ? '' : ' nuevo'}">
-      <b>${esc(m.nombre || 'Interesado')} · <a href="#anuncio/${m.anuncio_id}">${esc(m.anuncios.marca)} ${esc(m.anuncios.modelo)}</a></b>
+      <b>${esc(m.nombre || 'Interesado')} · <a href="/anuncio/${m.anuncio_id}">${esc(m.anuncios.marca)} ${esc(m.anuncios.modelo)}</a></b>
       <span style="color:var(--mute);font-size:14px">${new Date(m.creado_en).toLocaleString('es-ES')}${m.leido ? '' : ' · nuevo'}</span>
       <p style="margin:0;white-space:pre-line">${esc(m.texto)}</p>
       <p style="margin:0"><b>Contacto:</b> ${esc(m.contacto)}</p>
@@ -514,7 +517,7 @@ function vistaEntrar(modo) {
       ${reg ? '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="acepto" required style="width:auto;min-height:auto;margin-top:4px"> <span>He leído y acepto las <a href="legal/condiciones.html">condiciones de uso</a> y la <a href="legal/privacidad.html">política de privacidad</a>.</span></label>' : ''}
       <div id="ares"></div>
       <button class="btn" type="submit">${reg ? 'Crear cuenta' : 'Entrar'}</button>
-      <p style="margin:0">${reg ? '¿Ya tienes cuenta? <a href="#entrar">Entra aquí</a>' : '¿No tienes cuenta? <a href="#registro">Créala gratis</a> · <button type="button" class="link" id="olvido">He olvidado la contraseña</button>'}</p>
+      <p style="margin:0">${reg ? '¿Ya tienes cuenta? <a href="/#entrar">Entra aquí</a>' : '¿No tienes cuenta? <a href="/#registro">Créala gratis</a> · <button type="button" class="link" id="olvido">He olvidado la contraseña</button>'}</p>
     </form></div></section>`;
   const res = $('ares');
   $('aform').onsubmit = async e => {
@@ -522,7 +525,7 @@ function vistaEntrar(modo) {
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     const email = $('aemail').value.trim(), password = $('aclave').value;
     if (reg) {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre: $('anombre').value.trim() }, emailRedirectTo: location.origin + location.pathname } });
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre: $('anombre').value.trim() }, emailRedirectTo: location.origin + '/' } });
       btn.disabled = false;
       if (error) { res.innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
       if (!data.session) { res.innerHTML = `<p class="ok">Te hemos enviado un email a ${esc(email)}. Pulsa el enlace para confirmar tu cuenta y después entra.</p>`; return; }
@@ -538,7 +541,7 @@ function vistaEntrar(modo) {
   if (olv) olv.onclick = async () => {
     const email = $('aemail').value.trim();
     if (!email) { res.innerHTML = '<p class="error">Escribe primero tu email arriba.</p>'; return; }
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '#nueva-clave' });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/#nueva-clave' });
     res.innerHTML = error ? `<p class="error">${esc(errorTexto(error))}</p>` : '<p class="ok">Si hay una cuenta con ese email, te llegará un enlace para poner una contraseña nueva.</p>';
   };
 }
@@ -558,6 +561,13 @@ function vistaNuevaClave() {
 async function router() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   if (/(access_token|error_description)=/.test(h)) return; // lo gestiona Supabase al volver del email
+  // Direcciones antiguas #anuncio/id → /anuncio/id
+  const vieja = h.match(/^anuncio\/([0-9a-f-]{36})$/i);
+  if (vieja) { location.replace('/anuncio/' + vieja[1]); return; }
+  // Página de anuncio con dirección propia: /anuncio/id
+  const pm = location.pathname.match(/^\/anuncio\/([0-9a-f-]{36})\/?$/i);
+  if (pm && !h) { $('hero').hidden = true; window.scrollTo(0, 0); vista.innerHTML = '<p class="cargando">Cargando…</p>'; return vistaAnuncio(pm[1]); }
+  if (location.pathname !== '/') { history.replaceState(null, '', '/' + location.hash); }
   const [ruta, id] = h.split('/');
   $('hero').hidden = true;
   document.title = 'Truckea · Compraventa de camiones, remolques y furgonetas en España';
@@ -592,7 +602,7 @@ sb.auth.onAuthStateChange(async (evento, sesion) => {
   setTimeout(async () => {
     await cargarPerfil(); await pintarMenu();
     if (evento === 'PASSWORD_RECOVERY') { location.hash = '#nueva-clave'; return; }
-    if (!iniciado) { iniciado = true; if (/access_token=/.test(location.hash)) history.replaceState(null, '', location.pathname); router(); }
+    if (!iniciado) { iniciado = true; if (/access_token=/.test(location.hash)) history.replaceState(null, '', '/'); router(); }
     else if (evento === 'SIGNED_OUT') router();
   }, 0);
 });
