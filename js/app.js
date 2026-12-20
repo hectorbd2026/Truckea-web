@@ -46,14 +46,18 @@ function requiereSesion() {
 
 /* ---------------- Menú ---------------- */
 async function pintarMenu() {
-  let n = 0;
+  let n = 0, pend = 0;
   if (usuario) {
     const { count } = await sb.from('mensajes').select('id, anuncios!inner(user_id)', { count: 'exact', head: true })
       .eq('anuncios.user_id', usuario.id).eq('leido', false);
     n = count || 0;
+    if (perfil && perfil.es_admin) {
+      const r = await sb.from('denuncias').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente');
+      pend = r.count || 0;
+    }
   }
   $('menu').innerHTML = usuario
-    ? `<a href="/#">Comprar</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a><button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
+    ? `<a href="/#">Comprar</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a>${perfil && perfil.es_admin ? `<a href="/#admin">Admin${pend ? ` (${pend})` : ''}</a>` : ''}<button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
     : `<a href="/#">Comprar</a><a href="/#entrar">Entrar</a><a href="/#publicar" class="btn">Publicar anuncio</a>`;
   const s = $('salir');
   if (s) s.onclick = async () => { await sb.auth.signOut(); aviso('Has cerrado sesión.'); location.hash = '#'; };
@@ -207,9 +211,14 @@ async function vistaAnuncio(id) {
   const { data: vend } = await sb.from('perfiles').select('nombre,empresa,es_profesional,provincia').eq('id', a.user_id).maybeSingle();
   const fotos = (a.fotos || []).sort((x, y) => x.orden - y.orden);
   const mio = usuario && usuario.id === a.user_id;
+  const adm = perfil && perfil.es_admin;
   const filas = [['Categoría', CATS[a.categoria].s], [CATS[a.categoria].t, a.carroceria], ['Marca', a.marca], ['Modelo', a.modelo], ['Año', a.anio], ['Kilómetros', kmf(a.km)], ['Combustible', a.combustible], ['Provincia', a.provincia]].filter(r => r[1]);
   vista.innerHTML = `<section class="seccion"><div class="wrap">
     <p style="margin:0 0 14px"><a href="/#">← Volver al catálogo</a></p>
+    ${adm && !mio ? `<div class="modbar"><b>Administrador</b> · estado: ${esc(a.estado)}${a.retirado_motivo ? ' (' + esc(a.retirado_motivo) + ')' : ''}
+      ${a.estado === 'retirado' || a.estado === 'revision' ? `<button class="btn alt" type="button" data-mod="restaurar">Volver a publicar</button>` : ''}
+      ${a.estado !== 'retirado' ? `<button class="btn alt" type="button" data-mod="retirar">Retirar anuncio</button>` : ''}
+      <button class="btn alt" type="button" data-mod="bloquear">Bloquear vendedor</button></div>` : ''}
     <div class="ficha">
       <div class="galeria">
         <div class="grande" id="grande">${fotos.length ? `<img src="${esc(fotoURL(fotos[0].ruta))}" alt="${esc(a.marca + ' ' + a.modelo)}">` : art({ c: a.categoria, b: a.carroceria, col: colorDe(a.id) })}</div>
@@ -257,12 +266,84 @@ async function vistaAnuncio(id) {
     };
   }
   $('denunciar').onclick = () => abrirDenuncia(a.id);
+  vista.querySelectorAll('[data-mod]').forEach(b => { b.onclick = () => moderar(b.dataset.mod, a, () => vistaAnuncio(a.id)); });
+}
+
+/* ---------------- Moderación (solo administrador) ---------------- */
+const MOTIVOS = ['Fotos inapropiadas o con personas', 'Posible estafa', 'Datos o precio falsos', 'No es un vehículo industrial', 'Anuncio duplicado', 'Otro'];
+function moderar(accion, a, despues) {
+  if (accion === 'restaurar') {
+    sb.rpc('admin_restaurar', { p_anuncio: a.id }).then(({ error }) => { aviso(error ? error.message : 'Anuncio publicado de nuevo.'); despues(); });
+    return;
+  }
+  const bloq = accion === 'bloquear';
+  $('dlgBody').innerHTML = `<form class="form estrecho" id="mform" style="max-width:none">
+    <h2 style="font-size:26px">${bloq ? 'Bloquear al vendedor' : 'Retirar anuncio'}</h2>
+    <p style="margin:0;color:var(--mute)">${bloq ? 'Se retiran todos sus anuncios, no podrá entrar en la web y le llegará un email con el motivo.' : `${esc(a.marca)} ${esc(a.modelo)}. Al vendedor le llegará un email con el motivo.`}</p>
+    <label>Motivo<select id="mtipo">${opts(MOTIVOS)}</select></label>
+    <label>Explicación para el vendedor<textarea id="mtexto" rows="3" maxlength="1000" placeholder="Ej.: las fotos muestran personas reconocibles"></textarea></label>
+    <div style="display:flex;gap:8px"><button class="btn" type="submit">${bloq ? 'Bloquear' : 'Retirar'}</button><button class="btn alt" type="button" id="mcerrar">Cancelar</button></div>
+    <div id="mres"></div></form>`;
+  $('dlg').showModal();
+  $('mcerrar').onclick = () => $('dlg').close();
+  $('mform').onsubmit = async e => {
+    e.preventDefault();
+    const motivo = $('mtipo').value + ($('mtexto').value.trim() ? '. ' + $('mtexto').value.trim() : '');
+    const { error } = bloq
+      ? await sb.rpc('admin_bloquear', { p_usuario: a.user_id, p_bloquear: true, p_motivo: motivo })
+      : await sb.rpc('admin_retirar', { p_anuncio: a.id, p_motivo: motivo });
+    if (error) { $('mres').innerHTML = `<p class="error">${esc(error.message)}</p>`; return; }
+    $('dlg').close(); aviso(bloq ? 'Vendedor bloqueado y anuncios retirados.' : 'Anuncio retirado. Se ha avisado al vendedor.'); despues();
+  };
+}
+
+async function vistaAdmin() {
+  if (!requiereSesion()) return;
+  if (!perfil || !perfil.es_admin) { vista.innerHTML = '<section class="seccion"><div class="wrap"><h1>Sin acceso</h1></div></section>'; return; }
+  const [den, rev, ult] = await Promise.all([
+    sb.from('denuncias').select('id,anuncio_id,motivo,email,denunciante_id,creado_en,anuncios(id,user_id,marca,modelo,estado,fotos(ruta,orden))').eq('estado', 'pendiente').order('creado_en', { ascending: false }).limit(100),
+    sb.from('anuncios').select('id,user_id,marca,modelo,estado,retirado_motivo,categoria,carroceria,fotos(ruta,orden)').in('estado', ['revision', 'retirado']).order('actualizado_en', { ascending: false }).limit(50),
+    sb.from('anuncios').select('id,user_id,marca,modelo,estado,precio,provincia,creado_en,categoria,carroceria,fotos(ruta,orden)').order('creado_en', { ascending: false }).limit(60),
+  ]);
+  const err = den.error || rev.error || ult.error;
+  if (err) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(err.message)}</p></div></section>`; return; }
+  const todos = new Map();
+  [...(rev.data || []), ...(ult.data || []), ...(den.data || []).map(d => d.anuncios).filter(Boolean)].forEach(a => todos.set(a.id, a));
+  const miniFotos = a => (a.fotos || []).slice().sort((x, y) => x.orden - y.orden).map(f => `<a href="${esc(fotoURL(f.ruta))}" target="_blank" rel="noopener"><img src="${esc(fotoURL(f.ruta))}" alt="" loading="lazy"></a>`).join('') || '<span style="color:var(--mute);font-size:13px">Sin fotos</span>';
+  const botones = a => `<a class="btn alt" style="display:inline-flex;align-items:center" href="/anuncio/${a.id}" target="_blank" rel="noopener">Ver</a>
+    ${a.estado === 'retirado' || a.estado === 'revision' ? `<button class="btn alt" data-mod="restaurar" data-id="${a.id}">Volver a publicar</button>` : ''}
+    ${a.estado !== 'retirado' ? `<button class="btn alt" data-mod="retirar" data-id="${a.id}">Retirar</button>` : ''}
+    <button class="btn alt" data-mod="bloquear" data-id="${a.id}">Bloquear vendedor</button>`;
+  const fecha = t => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  vista.innerHTML = `<section class="seccion"><div class="wrap admin">
+    <h1>Panel de administrador</h1>
+    <p class="sub">Solo lo ves tú. Al retirar un anuncio o bloquear a alguien, le llega un email con el motivo.</p>
+    <h2>Denuncias pendientes (${den.data.length})</h2>
+    ${den.data.length ? den.data.map(d => { const a = d.anuncios; return `<div class="admfila">
+      <div><b>${a ? esc(a.marca + ' ' + a.modelo) : 'Anuncio borrado'}</b> <span class="estado ${a ? esc(a.estado) : ''}">${a ? (a.estado === 'revision' ? 'oculto' : esc(a.estado)) : ''}</span>
+        <div class="motivo">${esc(d.motivo)}</div>
+        <div style="font-size:12px;color:var(--mute)">${fecha(d.creado_en)} · ${d.denunciante_id ? 'usuario registrado' : 'anónimo'}${d.email ? ' · ' + esc(d.email) : ''}</div>
+        ${a ? `<div class="minis">${miniFotos(a)}</div>` : ''}</div>
+      <div class="acciones">${a ? botones(a) : ''}<button class="btn alt" data-desc="${d.id}">Descartar denuncia</button></div></div>`; }).join('') : '<p style="color:var(--mute)">No hay denuncias pendientes.</p>'}
+    <h2>Ocultos y retirados</h2>
+    ${rev.data.length ? rev.data.map(a => `<div class="admfila"><div><b>${esc(a.marca + ' ' + a.modelo)}</b> <span class="estado ${esc(a.estado)}">${a.estado === 'revision' ? 'oculto por denuncias' : 'retirado'}</span>
+      ${a.retirado_motivo ? `<div class="motivo">${esc(a.retirado_motivo)}</div>` : ''}<div class="minis">${miniFotos(a)}</div></div><div class="acciones">${botones(a)}</div></div>`).join('') : '<p style="color:var(--mute)">Ninguno.</p>'}
+    <h2>Últimos anuncios publicados</h2>
+    ${ult.data.map(a => `<div class="admfila"><div><b>${esc(a.marca + ' ' + a.modelo)}</b> <span class="estado ${esc(a.estado)}">${esc(a.estado)}</span>
+      <div style="font-size:12px;color:var(--mute)">${fecha(a.creado_en)} · ${eur(a.precio)} · ${esc(a.provincia)}</div><div class="minis">${miniFotos(a)}</div></div><div class="acciones">${botones(a)}</div></div>`).join('')}
+  </div></section>`;
+  vista.querySelectorAll('[data-mod]').forEach(b => { b.onclick = () => moderar(b.dataset.mod, todos.get(b.dataset.id), vistaAdmin); });
+  vista.querySelectorAll('[data-desc]').forEach(b => { b.onclick = async () => {
+    const { error } = await sb.rpc('admin_descartar_denuncia', { p_id: b.dataset.desc });
+    aviso(error ? error.message : 'Denuncia descartada.'); vistaAdmin(); pintarMenu();
+  }; });
 }
 
 function abrirDenuncia(anuncioId) {
   $('dlgBody').innerHTML = `<form class="form estrecho" id="dform" style="max-width:none">
     <h2 style="font-size:28px">Denunciar anuncio</h2>
-    <label>Motivo<textarea id="dmotivo" rows="4" required minlength="5" maxlength="2000" placeholder="Explica qué pasa: datos falsos, posible estafa, vehículo robado…"></textarea></label>
+    <label>¿Qué pasa?<select id="dtipo">${opts(['Fotos inapropiadas o con personas', 'Posible estafa', 'Datos o precio falsos', 'Vehículo robado o con cargas', 'No es un vehículo industrial', 'Anuncio duplicado', 'Otro'])}</select></label>
+    <label>Explícalo <small>(opcional)</small><textarea id="dmotivo" rows="3" maxlength="1900" placeholder="Cualquier detalle que nos ayude a revisarlo"></textarea></label>
     <label>Tu email <small>(opcional, para avisarte de lo que decidamos)</small><input id="demail" type="email" maxlength="200"></label>
     <div style="display:flex;gap:8px"><button class="btn" type="submit">Enviar denuncia</button><button class="btn alt" type="button" id="dcerrar">Cancelar</button></div>
     <div id="dres"></div></form>`;
@@ -270,7 +351,8 @@ function abrirDenuncia(anuncioId) {
   $('dcerrar').onclick = () => $('dlg').close();
   $('dform').onsubmit = async e => {
     e.preventDefault();
-    const { error } = await sb.from('denuncias').insert({ anuncio_id: anuncioId, motivo: $('dmotivo').value.trim(), email: $('demail').value.trim() || null });
+    const { error } = await sb.from('denuncias').insert({ anuncio_id: anuncioId, motivo: ($('dtipo').value + ($('dmotivo').value.trim() ? ': ' + $('dmotivo').value.trim() : '')), email: $('demail').value.trim() || null });
+    if (error && /duplicate|unique/i.test(error.message)) { $('dlg').close(); aviso('Ya habías denunciado este anuncio. Lo estamos revisando.'); return; }
     if (error) { $('dres').innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
     $('dlg').close(); aviso('Gracias. Revisaremos el anuncio lo antes posible.');
   };
@@ -438,12 +520,12 @@ async function vistaMisAnuncios() {
         <div>
           <h3>${esc(a.marca)} ${esc(a.modelo)}</h3>
           <div class="meta" style="color:var(--mute);font-size:14px">${eur(a.precio)} · ${esc(a.provincia)}</div>
-          <span class="estado ${caducado(a) && a.estado === 'activo' ? 'pausado' : esc(a.estado)}">${caducado(a) && a.estado === 'activo' ? 'caducado' : esc(a.estado)}</span>
+          <span class="estado ${caducado(a) && a.estado === 'activo' ? 'pausado' : esc(a.estado)}">${caducado(a) && a.estado === 'activo' ? 'caducado' : a.estado === 'revision' ? 'en revisión' : esc(a.estado)}</span>
           ${destacado(a) ? '<span class="estado" style="background:var(--yel)">destacado</span>' : ''}
           <span style="font-size:13px;color:var(--mute)"> · ${caducado(a) ? 'caducó' : 'caduca'} el ${new Date(a.expira_en).toLocaleDateString('es-ES')}</span>
         </div>
         <div class="acciones">
-          ${a.estado === 'retirado' ? '<span style="font-size:13px;color:var(--mute)">Retirado por incumplir las condiciones</span>' : `
+          ${a.estado === 'retirado' ? `<span style="font-size:13px;color:var(--mute)">Retirado: ${esc(a.retirado_motivo || 'incumplir las condiciones de uso')}. Si crees que es un error, escribe a info@truckea.es.</span>` : a.estado === 'revision' ? '<span style="font-size:13px;color:var(--mute)">Oculto mientras revisamos unas denuncias. Te avisaremos por email.</span>' : `
           <a class="btn alt" style="display:inline-flex;align-items:center" href="/#editar/${a.id}">Editar</a>
           ${a.estado === 'activo' && !caducado(a) ? subirBtn(a) : ''}
           ${a.estado === 'activo' && !caducado(a) ? `<button class="btn alt" data-acc="pausar" data-id="${a.id}">Pausar</button>` : ''}
@@ -579,6 +661,7 @@ async function router() {
   if (ruta === 'editar' && id) return vistaPublicar(id);
   if (ruta === 'mis-anuncios') return vistaMisAnuncios();
   if (ruta === 'mensajes') return vistaMensajes();
+  if (ruta === 'admin') return vistaAdmin();
   if (ruta === 'entrar') return usuario ? (location.hash = '#mis-anuncios') : vistaEntrar('entrar');
   if (ruta === 'registro') return vistaEntrar('registro');
   if (ruta === 'nueva-clave') return vistaNuevaClave();
@@ -587,7 +670,7 @@ async function router() {
 
 async function cargarPerfil() {
   perfil = null;
-  if (usuario) { const { data } = await sb.from('perfiles').select('*').eq('id', usuario.id).maybeSingle(); perfil = data; }
+  if (usuario) { const { data } = await sb.from('perfiles').select('id,nombre,provincia,es_profesional,empresa,logo_url,plan,plan_hasta,es_admin,bloqueado').eq('id', usuario.id).maybeSingle(); perfil = data; }
 }
 
 /* Portada: botones de categoría y buscador */
