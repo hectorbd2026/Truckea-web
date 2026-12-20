@@ -1,0 +1,571 @@
+// Truckea: web de compraventa de vehículos industriales.
+// Todo el texto que viene de la base de datos se escapa con esc() antes de pintarse.
+(() => {
+'use strict';
+const C = window.TRUCKEA_CONFIG;
+const sb = window.supabase.createClient(C.url, C.clave);
+const $ = id => document.getElementById(id);
+const vista = $('vista');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = n => Number(n).toLocaleString('es-ES') + ' €';
+const kmf = n => n == null ? '' : Number(n).toLocaleString('es-ES') + ' km';
+const opts = (arr, first) => (first ? `<option value="">${esc(first)}</option>` : '') + arr.map(v => `<option>${esc(v)}</option>`).join('');
+const catKeys = Object.keys(CATS);
+const fotoURL = ruta => sb.storage.from('fotos').getPublicUrl(ruta).data.publicUrl;
+const colorDe = id => ['#f4f4f2','#1450d2','#0e1b33','#6c7a86','#e8b21a','#c8321b'][parseInt(String(id).slice(0, 2), 16) % 6];
+const ahoraISO = () => new Date().toISOString();
+const destacado = a => a.destacado_hasta && new Date(a.destacado_hasta) > new Date();
+
+let usuario = null;
+let perfil = null;
+
+function aviso(txt) {
+  const el = $('aviso'); el.textContent = txt; el.classList.add('ver');
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => el.classList.remove('ver'), 3500);
+}
+function errorTexto(e) {
+  const m = (e && e.message) || String(e);
+  if (/Invalid login credentials/i.test(m)) return 'Email o contraseña incorrectos.';
+  if (/Email not confirmed/i.test(m)) return 'Todavía no has confirmado tu email. Revisa tu correo (y la carpeta de spam).';
+  if (/User already registered/i.test(m)) return 'Ya hay una cuenta con ese email. Prueba a entrar.';
+  if (/Password should be/i.test(m)) return 'La contraseña debe tener al menos 8 caracteres.';
+  if (/rate limit/i.test(m)) return 'Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.';
+  return m;
+}
+function img(a, fotos) {
+  const f = (fotos || []).slice().sort((x, y) => x.orden - y.orden)[0];
+  if (f) return `<img src="${esc(fotoURL(f.ruta))}" alt="${esc(a.marca + ' ' + a.modelo)}" loading="lazy">`;
+  return art({ c: a.categoria, b: a.carroceria, col: colorDe(a.id) });
+}
+function requiereSesion() {
+  if (usuario) return true;
+  sessionStorage.setItem('truckea-volver', location.hash);
+  location.hash = '#entrar';
+  return false;
+}
+
+/* ---------------- Menú ---------------- */
+async function pintarMenu() {
+  let n = 0;
+  if (usuario) {
+    const { count } = await sb.from('mensajes').select('id, anuncios!inner(user_id)', { count: 'exact', head: true })
+      .eq('anuncios.user_id', usuario.id).eq('leido', false);
+    n = count || 0;
+  }
+  $('menu').innerHTML = usuario
+    ? `<a href="#">Comprar</a><a href="#mis-anuncios">Mis anuncios</a><a href="#mensajes">Mensajes${n ? ` (${n})` : ''}</a><button class="salir" id="salir" type="button">Salir</button><a href="#publicar" class="btn">Publicar anuncio</a>`
+    : `<a href="#">Comprar</a><a href="#entrar">Entrar</a><a href="#publicar" class="btn">Publicar anuncio</a>`;
+  const s = $('salir');
+  if (s) s.onclick = async () => { await sb.auth.signOut(); aviso('Has cerrado sesión.'); location.hash = '#'; };
+}
+
+/* ---------------- Catálogo ---------------- */
+const F = { c: 'todos', q: '', m: '', mo: '', b: [], pr: '', pmin: '', pmax: '', y: '', km: '', f: '', sort: 'rec', pagina: 0 };
+const POR_PAGINA = 24;
+
+function brandsFor(c) {
+  const set = {};
+  (c === 'todos' ? catKeys : [c]).forEach(k => Object.entries(BRANDS[k]).forEach(([b, ms]) => { set[b] = set[b] || new Set(); ms.forEach(m => set[b].add(m)); }));
+  return set;
+}
+function limpiaBusqueda(q) { return q.replace(/[,()%*\\]/g, ' ').trim().slice(0, 60); }
+
+async function vistaCatalogo() {
+  $('hero').hidden = false;
+  vista.innerHTML = `
+  <section id="catalogo"><div class="wrap">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="cat">
+      <aside id="filters" aria-label="Filtros">
+        <h2>Filtros <button class="reset" id="reset" type="button">Borrar todo</button></h2>
+        <label>Buscar<input id="fq" type="search" placeholder="Marca, modelo, palabra…"></label>
+        <label>Marca<select id="fm"></select></label>
+        <label>Modelo<select id="fmo"></select></label>
+        <div id="bodyBox"><label id="bodyLabel" style="margin-bottom:6px">Tipo</label><div class="bodies" id="fb"></div></div>
+        <label>Provincia<select id="fpr"></select></label>
+        <div class="two">
+          <label>Precio desde<input id="fpmin" type="number" inputmode="numeric" min="0" step="1000" placeholder="€"></label>
+          <label>hasta<input id="fpmax" type="number" inputmode="numeric" min="0" step="1000" placeholder="€"></label>
+        </div>
+        <div class="two">
+          <label>Año desde<select id="fy"></select></label>
+          <label id="kmBox">Km máx.<select id="fkm"></select></label>
+        </div>
+        <label id="fuelBox">Combustible<select id="ff"><option value="">Todos</option><option>Diésel</option><option>GNL</option><option>Eléctrico</option><option>Gasolina</option></select></label>
+      </aside>
+      <div>
+        <div class="bar">
+          <h2 id="count">Vehículos</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn alt mob" id="toggleF" type="button" aria-controls="filters" aria-expanded="false">Filtros</button>
+            <select id="sort" aria-label="Ordenar">
+              <option value="rec">Más recientes</option><option value="pa">Precio: menor a mayor</option>
+              <option value="pd">Precio: mayor a menor</option><option value="ya">Año: más nuevos</option><option value="ka">Menos kilómetros</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid" id="grid"></div>
+        <p style="text-align:center;margin-top:20px"><button class="btn alt" id="mas" type="button" hidden>Ver más anuncios</button></p>
+      </div>
+    </div>
+  </div></section>`;
+
+  $('tabs').innerHTML = [['todos', 'Todos']].concat(catKeys.map(k => [k, CATS[k].n]))
+    .map(([k, l]) => `<button role="tab" data-c="${k}" aria-selected="${F.c === k}">${esc(l)}</button>`).join('');
+  $('fpr').innerHTML = opts(PROV, 'Toda España');
+  const yr = new Date().getFullYear();
+  $('fy').innerHTML = opts(Array.from({ length: yr - 1989 }, (_, i) => String(yr - i)), 'Cualquiera');
+  $('fkm').innerHTML = '<option value="">Sin límite</option>' + [50000, 100000, 200000, 300000, 400000, 500000, 700000].map(k => `<option value="${k}">${kmf(k)}</option>`).join('');
+  const ID = { q: 'fq', pr: 'fpr', pmin: 'fpmin', pmax: 'fpmax', y: 'fy', km: 'fkm', f: 'ff', sort: 'sort' };
+  Object.entries(ID).forEach(([k, id]) => { $(id).value = F[k]; });
+
+  const filtrosOpciones = () => {
+    const br = brandsFor(F.c), names = Object.keys(br).sort((a, b) => a.localeCompare(b, 'es'));
+    if (F.m && !br[F.m]) F.m = '';
+    $('fm').innerHTML = opts(names, 'Todas las marcas'); $('fm').value = F.m;
+    const models = F.m ? [...br[F.m]].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })) : [];
+    if (F.mo && !models.includes(F.mo)) F.mo = '';
+    $('fmo').innerHTML = opts(models, F.m ? 'Todos los modelos' : 'Elige antes una marca'); $('fmo').value = F.mo; $('fmo').disabled = !F.m;
+    const bodies = F.c === 'todos' ? [] : CATS[F.c].bodies;
+    F.b = F.b.filter(b => bodies.includes(b));
+    $('bodyBox').hidden = !bodies.length;
+    $('bodyLabel').textContent = F.c === 'todos' ? '' : CATS[F.c].t;
+    $('fb').innerHTML = bodies.map(b => `<button type="button" data-b="${esc(b)}" aria-pressed="${F.b.includes(b)}">${esc(b)}</button>`).join('');
+    $('kmBox').hidden = F.c === 'remolque'; $('fuelBox').hidden = F.c === 'remolque';
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.c === F.c));
+  };
+
+  let peticion = 0;
+  const cargar = async (anadir) => {
+    const mia = ++peticion;
+    if (!anadir) { F.pagina = 0; $('grid').innerHTML = '<p class="cargando" style="grid-column:1/-1">Buscando…</p>'; }
+    let q = sb.from('anuncios')
+      .select('id,categoria,marca,modelo,carroceria,anio,km,precio,provincia,combustible,destacado_hasta,creado_en,fotos(ruta,orden)', { count: 'exact' })
+      .eq('estado', 'activo').gt('expira_en', ahoraISO());
+    if (F.c !== 'todos') q = q.eq('categoria', F.c);
+    if (F.m) q = q.eq('marca', F.m);
+    if (F.mo) q = q.eq('modelo', F.mo);
+    if (F.b.length) q = q.in('carroceria', F.b);
+    if (F.pr) q = q.eq('provincia', F.pr);
+    if (F.pmin) q = q.gte('precio', +F.pmin);
+    if (F.pmax) q = q.lte('precio', +F.pmax);
+    if (F.y) q = q.gte('anio', +F.y);
+    if (F.km) q = q.lte('km', +F.km);
+    if (F.f) q = q.eq('combustible', F.f);
+    const t = limpiaBusqueda(F.q);
+    if (t) q = q.or(['marca', 'modelo', 'carroceria', 'provincia', 'descripcion'].map(c => `${c}.ilike.*${t}*`).join(','));
+    q = q.order('destacado_hasta', { ascending: false, nullsFirst: false });
+    const orden = { rec: ['creado_en', false], pa: ['precio', true], pd: ['precio', false], ya: ['anio', false], ka: ['km', true] }[F.sort];
+    q = q.order(orden[0], { ascending: orden[1], nullsFirst: false }).range(F.pagina * POR_PAGINA, F.pagina * POR_PAGINA + POR_PAGINA - 1);
+    const { data, error, count } = await q;
+    if (mia !== peticion) return;
+    if (error) { $('grid').innerHTML = `<p class="error" style="grid-column:1/-1">No se han podido cargar los anuncios. ${esc(error.message)}</p>`; return; }
+    $('count').textContent = `${count || 0} ${count === 1 ? 'vehículo' : 'vehículos'}${F.c !== 'todos' ? ' · ' + CATS[F.c].n.toLowerCase() : ''}`;
+    const html = data.map(a => `<a class="card" href="#anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`).join('');
+    if (anadir) $('grid').insertAdjacentHTML('beforeend', html);
+    else $('grid').innerHTML = html || `<div class="empty" style="grid-column:1/-1"><h3 style="font-size:26px">No hay vehículos con estos filtros</h3><p>Prueba a quitar alguno, o sé el primero en anunciar el tuyo.</p><a class="btn" style="display:inline-flex;align-items:center" href="#publicar">Publicar anuncio</a></div>`;
+    $('mas').hidden = (F.pagina + 1) * POR_PAGINA >= (count || 0);
+  };
+
+  filtrosOpciones(); cargar();
+  let tq;
+  $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { F.c = b.dataset.c; filtrosOpciones(); cargar(); } };
+  $('fq').oninput = e => { F.q = e.target.value; clearTimeout(tq); tq = setTimeout(cargar, 350); };
+  $('fm').onchange = e => { F.m = e.target.value; F.mo = ''; filtrosOpciones(); cargar(); };
+  $('fmo').onchange = e => { F.mo = e.target.value; cargar(); };
+  $('fb').onclick = e => { const b = e.target.closest('button'); if (!b) return; const v = b.dataset.b; F.b = F.b.includes(v) ? F.b.filter(x => x !== v) : F.b.concat(v); b.setAttribute('aria-pressed', F.b.includes(v)); cargar(); };
+  [['fpr', 'pr'], ['fy', 'y'], ['fkm', 'km'], ['ff', 'f'], ['sort', 'sort']].forEach(([id, k]) => { $(id).onchange = e => { F[k] = e.target.value; cargar(); }; });
+  [['fpmin', 'pmin'], ['fpmax', 'pmax']].forEach(([id, k]) => { $(id).oninput = e => { F[k] = e.target.value; clearTimeout(tq); tq = setTimeout(cargar, 500); }; });
+  $('reset').onclick = () => { Object.assign(F, { q: '', m: '', mo: '', b: [], pr: '', pmin: '', pmax: '', y: '', km: '', f: '' }); Object.entries(ID).forEach(([k, id]) => { if (k !== 'sort') $(id).value = ''; }); filtrosOpciones(); cargar(); };
+  $('mas').onclick = () => { F.pagina++; cargar(true); };
+  $('toggleF').onclick = e => { const o = $('filters').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', o); };
+}
+
+/* ---------------- Ficha de un anuncio ---------------- */
+async function vistaAnuncio(id) {
+  const { data: a, error } = await sb.from('anuncios').select('*, fotos(ruta,orden)').eq('id', id).maybeSingle();
+  if (error || !a) { vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>Anuncio no disponible</h1><p class="sub">Puede que se haya vendido o retirado.</p><a class="btn" style="display:inline-flex;align-items:center" href="#">Ver otros vehículos</a></div></section>`; return; }
+  const { data: vend } = await sb.from('perfiles').select('nombre,empresa,es_profesional,provincia').eq('id', a.user_id).maybeSingle();
+  const fotos = (a.fotos || []).sort((x, y) => x.orden - y.orden);
+  const mio = usuario && usuario.id === a.user_id;
+  const filas = [['Categoría', CATS[a.categoria].s], [CATS[a.categoria].t, a.carroceria], ['Marca', a.marca], ['Modelo', a.modelo], ['Año', a.anio], ['Kilómetros', kmf(a.km)], ['Combustible', a.combustible], ['Provincia', a.provincia]].filter(r => r[1]);
+  vista.innerHTML = `<section class="seccion"><div class="wrap">
+    <p style="margin:0 0 14px"><a href="#">← Volver al catálogo</a></p>
+    <div class="ficha">
+      <div class="galeria">
+        <div class="grande" id="grande">${fotos.length ? `<img src="${esc(fotoURL(fotos[0].ruta))}" alt="${esc(a.marca + ' ' + a.modelo)}">` : art({ c: a.categoria, b: a.carroceria, col: colorDe(a.id) })}</div>
+        ${fotos.length > 1 ? `<div class="miniaturas" id="minis">${fotos.map((f, i) => `<button type="button" data-i="${i}" aria-current="${i === 0}" aria-label="Foto ${i + 1}"><img src="${esc(fotoURL(f.ruta))}" alt=""></button>`).join('')}</div>` : ''}
+      </div>
+      <div>
+        ${a.estado !== 'activo' ? `<p class="estado ${esc(a.estado)}">${esc(a.estado)}</p>` : ''}
+        <h1>${esc(a.marca)} ${esc(a.modelo)}</h1>
+        <div class="precio">${eur(a.precio)} <span style="font:500 15px Barlow,sans-serif;color:var(--mute)">${vend && vend.es_profesional ? '+ IVA' : ''}</span></div>
+        <dl class="specs">${filas.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>
+        <p class="desc">${esc(a.descripcion)}</p>
+        <div class="caja">
+          <b>${vend ? esc(vend.es_profesional && vend.empresa ? vend.empresa : vend.nombre || 'Vendedor') : 'Vendedor'}</b>
+          <span style="color:var(--mute)">${vend && vend.es_profesional ? 'Profesional' : 'Particular'}${a.provincia ? ' · ' + esc(a.provincia) : ''}</span>
+          ${a.telefono ? `<p style="margin:0">Teléfono: <a href="tel:${esc(a.telefono.replace(/\s/g, ''))}">${esc(a.telefono)}</a></p>` : ''}
+          ${mio ? `<a class="btn" style="display:inline-flex;align-items:center;justify-content:center" href="#editar/${a.id}">Editar mi anuncio</a>` : `
+          <form id="cform" class="contact">
+            <b>Escribir al vendedor</b>
+            <input id="cnombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
+            <input id="ccontacto" placeholder="Tu teléfono o email para que te responda" required maxlength="200">
+            <textarea id="ctexto" rows="3" required maxlength="2000">Hola, me interesa su ${esc(a.marca)} ${esc(a.modelo)}. ¿Sigue disponible?</textarea>
+            <button class="btn" type="submit">Enviar mensaje</button>
+            <div id="cok"></div>
+          </form>`}
+        </div>
+        <p style="margin-top:14px"><button class="link" id="denunciar" type="button">Denunciar este anuncio</button></p>
+        <p style="font-size:14px;color:var(--mute)">Consejo: ve el vehículo en persona, comprueba su documentación y su situación en la DGT, y no adelantes dinero sin garantías.</p>
+      </div>
+    </div>
+  </div></section>`;
+  const minis = $('minis');
+  if (minis) minis.onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = fotos[+b.dataset.i]; $('grande').innerHTML = `<img src="${esc(fotoURL(f.ruta))}" alt="${esc(a.marca + ' ' + a.modelo)}">`; minis.querySelectorAll('button').forEach(x => x.setAttribute('aria-current', x === b)); };
+  const cf = $('cform');
+  if (cf) {
+    if (perfil && perfil.nombre) $('cnombre').value = perfil.nombre;
+    cf.onsubmit = async e => {
+      e.preventDefault();
+      if (!requiereSesion()) return;
+      const btn = cf.querySelector('button'); btn.disabled = true;
+      const { error } = await sb.from('mensajes').insert({ anuncio_id: a.id, remitente_id: usuario.id, nombre: $('cnombre').value.trim(), contacto: $('ccontacto').value.trim(), texto: $('ctexto').value.trim() });
+      btn.disabled = false;
+      $('cok').innerHTML = error ? `<p class="error">${esc(errorTexto(error))}</p>` : '<p class="ok">Mensaje enviado. El vendedor te contestará al teléfono o email que has dejado.</p>';
+      if (!error) cf.reset();
+    };
+  }
+  $('denunciar').onclick = () => abrirDenuncia(a.id);
+}
+
+function abrirDenuncia(anuncioId) {
+  $('dlgBody').innerHTML = `<form class="form estrecho" id="dform" style="max-width:none">
+    <h2 style="font-size:28px">Denunciar anuncio</h2>
+    <label>Motivo<textarea id="dmotivo" rows="4" required minlength="5" maxlength="2000" placeholder="Explica qué pasa: datos falsos, posible estafa, vehículo robado…"></textarea></label>
+    <label>Tu email <small>(opcional, para avisarte de lo que decidamos)</small><input id="demail" type="email" maxlength="200"></label>
+    <div style="display:flex;gap:8px"><button class="btn" type="submit">Enviar denuncia</button><button class="btn alt" type="button" id="dcerrar">Cancelar</button></div>
+    <div id="dres"></div></form>`;
+  $('dlg').showModal();
+  $('dcerrar').onclick = () => $('dlg').close();
+  $('dform').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.from('denuncias').insert({ anuncio_id: anuncioId, motivo: $('dmotivo').value.trim(), email: $('demail').value.trim() || null });
+    if (error) { $('dres').innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
+    $('dlg').close(); aviso('Gracias. Revisaremos el anuncio lo antes posible.');
+  };
+}
+
+/* ---------------- Publicar / editar ---------------- */
+function redimensionar(file) {
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const max = 1600, k = Math.min(1, max / Math.max(im.width, im.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+      cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      cv.toBlob(b => b ? ok(b) : mal(new Error('No se pudo procesar la foto')), 'image/jpeg', 0.82);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); mal(new Error('Formato de foto no válido')); };
+    im.src = url;
+  });
+}
+
+async function vistaPublicar(editId) {
+  if (!requiereSesion()) return;
+  let a = null, fotosExist = [];
+  if (editId) {
+    const r = await sb.from('anuncios').select('*, fotos(id,ruta,orden)').eq('id', editId).eq('user_id', usuario.id).maybeSingle();
+    if (!r.data) { vista.innerHTML = '<section class="seccion"><div class="wrap"><h1>No encontramos ese anuncio</h1></div></section>'; return; }
+    a = r.data; fotosExist = (a.fotos || []).sort((x, y) => x.orden - y.orden);
+  }
+  const maxF = perfil && perfil.plan === 'profesional' ? C.maxFotosPro : C.maxFotos;
+  let nuevas = []; // {blob, url}
+  let borrar = [];
+  vista.innerHTML = `<section class="seccion"><div class="wrap">
+    <h1>${a ? 'Editar anuncio' : 'Publicar anuncio'}</h1>
+    <p class="sub">${a ? 'Cambia lo que necesites y guarda.' : `Gratis para particulares, con hasta ${maxF} fotos. Tu anuncio estará activo 90 días y podrás renovarlo.`}</p>
+    <form class="form" id="pform">
+      <label>Categoría<select id="pc" required>${catKeys.map(k => `<option value="${k}">${esc(CATS[k].s)}</option>`).join('')}</select></label>
+      <label>Marca<select id="pm" required></select></label>
+      <label>Modelo<select id="pmo" required></select></label>
+      <label id="pbL">Carrocería<select id="pb" required></select></label>
+      <label>Año<input id="py" type="number" min="1950" max="${new Date().getFullYear() + 1}" required placeholder="2019"></label>
+      <label id="pkmL">Kilómetros<input id="pkm" type="number" min="0" step="1000" placeholder="350000"></label>
+      <label>Precio (€)<input id="pp" type="number" min="0" step="100" required placeholder="45000"></label>
+      <label>Provincia<select id="ppr" required>${opts(PROV, 'Elige provincia')}</select></label>
+      <label id="pfL">Combustible<select id="pf"><option value="">—</option><option>Diésel</option><option>GNL</option><option>Eléctrico</option><option>Gasolina</option></select></label>
+      <label>Teléfono de contacto <small>(opcional, se mostrará en el anuncio)</small><input id="ptel" type="tel" maxlength="20" placeholder="600 000 000" autocomplete="tel"></label>
+      <label class="full">Descripción<textarea id="pd" rows="5" maxlength="4000" placeholder="Estado, equipamiento, ITV, revisiones, neumáticos…"></textarea></label>
+      <div class="full"><b>Fotos</b> <small id="fcount"></small><div class="fotos" id="fotos" style="margin-top:8px"></div></div>
+      <div class="full" id="pres"></div>
+      <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="submit" id="pguardar">${a ? 'Guardar cambios' : 'Publicar anuncio'}</button>${a ? `<a class="btn alt" style="display:inline-flex;align-items:center" href="#mis-anuncios">Cancelar</a>` : ''}</div>
+      <p class="full" style="margin:0;font-size:13px;color:var(--mute)">Al publicar aceptas las <a href="legal/condiciones.html">condiciones de uso</a>.</p>
+    </form></div></section>`;
+
+  const cascada = nivel => {
+    const c = $('pc').value, br = BRANDS[c];
+    if (nivel < 1) {
+      $('pm').innerHTML = opts(Object.keys(br).sort((x, y) => x.localeCompare(y, 'es')), 'Elige marca');
+      $('pb').innerHTML = opts(CATS[c].bodies, 'Elige');
+      $('pbL').firstChild.textContent = CATS[c].t;
+      $('pkmL').hidden = c === 'remolque'; $('pfL').hidden = c === 'remolque';
+    }
+    const m = $('pm').value;
+    $('pmo').innerHTML = opts(m ? br[m] : [], m ? 'Elige modelo' : 'Elige antes la marca');
+  };
+  $('pc').onchange = () => cascada(0);
+  $('pm').onchange = () => cascada(1);
+  if (a) {
+    $('pc').value = a.categoria; cascada(0);
+    if (![...$('pm').options].some(o => o.value === a.marca)) $('pm').insertAdjacentHTML('beforeend', `<option>${esc(a.marca)}</option>`);
+    $('pm').value = a.marca; cascada(1);
+    if (![...$('pmo').options].some(o => o.value === a.modelo)) $('pmo').insertAdjacentHTML('beforeend', `<option>${esc(a.modelo)}</option>`);
+    $('pmo').value = a.modelo; $('pb').value = a.carroceria;
+    $('py').value = a.anio ?? ''; $('pkm').value = a.km ?? ''; $('pp').value = a.precio; $('ppr').value = a.provincia;
+    $('pf').value = a.combustible ?? ''; $('ptel').value = a.telefono ?? ''; $('pd').value = a.descripcion ?? '';
+  } else {
+    cascada(0);
+    if (perfil && perfil.provincia) $('ppr').value = perfil.provincia;
+  }
+
+  const pintarFotos = () => {
+    const quedan = fotosExist.filter(f => !borrar.includes(f.id));
+    const total = quedan.length + nuevas.length;
+    $('fcount').textContent = `(${total} de ${maxF}; la primera es la principal)`;
+    $('fotos').innerHTML = quedan.map((f, i) => `<figure><img src="${esc(fotoURL(f.ruta))}" alt="">${i === 0 ? '<span class="principal">Principal</span>' : ''}<button type="button" data-e="${f.id}" aria-label="Quitar foto">✕</button></figure>`).join('')
+      + nuevas.map((f, i) => `<figure><img src="${f.url}" alt="">${quedan.length === 0 && i === 0 ? '<span class="principal">Principal</span>' : ''}<button type="button" data-n="${i}" aria-label="Quitar foto">✕</button></figure>`).join('')
+      + (total < maxF ? `<label class="subir">+ Añadir fotos<input type="file" id="pfile" accept="image/jpeg,image/png,image/webp" multiple></label>` : '');
+    const inp = $('pfile');
+    if (inp) inp.onchange = async () => {
+      const libres = maxF - (fotosExist.filter(f => !borrar.includes(f.id)).length + nuevas.length);
+      const files = [...inp.files].slice(0, libres);
+      if (inp.files.length > libres) aviso(`Solo caben ${maxF} fotos por anuncio.`);
+      for (const file of files) {
+        try { const blob = await redimensionar(file); nuevas.push({ blob, url: URL.createObjectURL(blob) }); }
+        catch (err) { aviso(err.message); }
+      }
+      pintarFotos();
+    };
+  };
+  $('fotos').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.e) borrar.push(b.dataset.e);
+    if (b.dataset.n) { URL.revokeObjectURL(nuevas[+b.dataset.n].url); nuevas.splice(+b.dataset.n, 1); }
+    pintarFotos();
+  };
+  pintarFotos();
+
+  $('pform').onsubmit = async e => {
+    e.preventDefault();
+    const c = $('pc').value;
+    const datos = {
+      categoria: c, marca: $('pm').value, modelo: $('pmo').value, carroceria: $('pb').value,
+      anio: +$('py').value || null, km: c === 'remolque' || $('pkm').value === '' ? null : +$('pkm').value,
+      precio: +$('pp').value, provincia: $('ppr').value, combustible: c === 'remolque' ? null : ($('pf').value || null),
+      telefono: $('ptel').value.trim() || null, descripcion: $('pd').value.trim()
+    };
+    const btn = $('pguardar'); btn.disabled = true; btn.textContent = 'Guardando…'; $('pres').innerHTML = '';
+    try {
+      let anuncioId = a && a.id;
+      if (a) {
+        const { error } = await sb.from('anuncios').update(datos).eq('id', a.id); if (error) throw error;
+      } else {
+        const { data, error } = await sb.from('anuncios').insert({ ...datos, user_id: usuario.id }).select('id').single(); if (error) throw error;
+        anuncioId = data.id;
+      }
+      for (const fid of borrar) {
+        const f = fotosExist.find(x => x.id === fid);
+        await sb.from('fotos').delete().eq('id', fid);
+        if (f) await sb.storage.from('fotos').remove([f.ruta]);
+      }
+      let orden = fotosExist.filter(f => !borrar.includes(f.id)).length;
+      for (const [i, f] of nuevas.entries()) {
+        btn.textContent = `Subiendo foto ${i + 1} de ${nuevas.length}…`;
+        const ruta = `${usuario.id}/${anuncioId}/${Date.now()}-${i}.jpg`;
+        const up = await sb.storage.from('fotos').upload(ruta, f.blob, { contentType: 'image/jpeg' });
+        if (up.error) throw up.error;
+        const ins = await sb.from('fotos').insert({ anuncio_id: anuncioId, ruta, orden: orden++ });
+        if (ins.error) { await sb.storage.from('fotos').remove([ruta]); throw ins.error; }
+      }
+      aviso(a ? 'Cambios guardados.' : '¡Anuncio publicado!');
+      location.hash = '#anuncio/' + anuncioId;
+    } catch (err) {
+      $('pres').innerHTML = `<p class="error">${esc(errorTexto(err))}</p>`;
+      btn.disabled = false; btn.textContent = a ? 'Guardar cambios' : 'Publicar anuncio';
+    }
+  };
+}
+
+/* ---------------- Mis anuncios ---------------- */
+async function vistaMisAnuncios() {
+  if (!requiereSesion()) return;
+  const { data, error } = await sb.from('anuncios').select('*, fotos(ruta,orden)').eq('user_id', usuario.id).order('creado_en', { ascending: false });
+  if (error) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(error.message)}</p></div></section>`; return; }
+  const caducado = a => new Date(a.expira_en) <= new Date();
+  vista.innerHTML = `<section class="seccion"><div class="wrap">
+    <h1>Mis anuncios</h1>
+    <p class="sub">${data.length ? `Tienes ${data.length} ${data.length === 1 ? 'anuncio' : 'anuncios'}.` : 'Todavía no has publicado ningún anuncio.'}</p>
+    <div class="lista" id="lista">${data.map(a => `
+      <div class="fila">
+        <a href="#anuncio/${a.id}">${img(a, a.fotos)}</a>
+        <div>
+          <h3>${esc(a.marca)} ${esc(a.modelo)}</h3>
+          <div class="meta" style="color:var(--mute);font-size:14px">${eur(a.precio)} · ${esc(a.provincia)}</div>
+          <span class="estado ${caducado(a) && a.estado === 'activo' ? 'pausado' : esc(a.estado)}">${caducado(a) && a.estado === 'activo' ? 'caducado' : esc(a.estado)}</span>
+          ${destacado(a) ? '<span class="estado" style="background:var(--yel)">destacado</span>' : ''}
+          <span style="font-size:13px;color:var(--mute)"> · ${caducado(a) ? 'caducó' : 'caduca'} el ${new Date(a.expira_en).toLocaleDateString('es-ES')}</span>
+        </div>
+        <div class="acciones">
+          ${a.estado === 'retirado' ? '<span style="font-size:13px;color:var(--mute)">Retirado por incumplir las condiciones</span>' : `
+          <a class="btn alt" style="display:inline-flex;align-items:center" href="#editar/${a.id}">Editar</a>
+          ${a.estado === 'activo' && !caducado(a) ? `<button class="btn alt" data-acc="pausar" data-id="${a.id}">Pausar</button>` : ''}
+          ${a.estado === 'pausado' ? `<button class="btn alt" data-acc="activar" data-id="${a.id}">Activar</button>` : ''}
+          ${caducado(a) || a.estado === 'activo' ? `<button class="btn alt" data-acc="renovar" data-id="${a.id}">Renovar 90 días</button>` : ''}
+          ${a.estado !== 'vendido' ? `<button class="btn alt" data-acc="vendido" data-id="${a.id}">Vendido</button>` : ''}
+          `}
+          <button class="btn alt" data-acc="borrar" data-id="${a.id}">Borrar</button>
+        </div>
+      </div>`).join('')}</div>
+    <p style="margin-top:20px"><a class="btn" style="display:inline-flex;align-items:center" href="#publicar">Publicar otro anuncio</a></p>
+  </div></section>`;
+  $('lista').onclick = async e => {
+    const b = e.target.closest('button[data-acc]'); if (!b) return;
+    const id = b.dataset.id, acc = b.dataset.acc, a = data.find(x => x.id === id);
+    if (acc === 'borrar') {
+      $('dlgBody').innerHTML = `<div class="form estrecho" style="max-width:none"><h2 style="font-size:28px">¿Borrar este anuncio?</h2><p style="margin:0">Se borrarán el anuncio de ${esc(a.marca)} ${esc(a.modelo)} y sus fotos. No se puede deshacer.</p><div style="display:flex;gap:8px"><button class="btn" id="sib">Sí, borrar</button><button class="btn alt" id="nob">Cancelar</button></div></div>`;
+      $('dlg').showModal();
+      $('nob').onclick = () => $('dlg').close();
+      $('sib').onclick = async () => {
+        const rutas = (a.fotos || []).map(f => f.ruta);
+        const { error } = await sb.from('anuncios').delete().eq('id', id);
+        if (!error && rutas.length) await sb.storage.from('fotos').remove(rutas);
+        $('dlg').close(); aviso(error ? errorTexto(error) : 'Anuncio borrado.'); vistaMisAnuncios();
+      };
+      return;
+    }
+    const cambio = { pausar: { estado: 'pausado' }, activar: { estado: 'activo' }, vendido: { estado: 'vendido' },
+      renovar: { estado: 'activo', expira_en: new Date(Date.now() + 90 * 864e5).toISOString() } }[acc];
+    const { error } = await sb.from('anuncios').update(cambio).eq('id', id);
+    aviso(error ? errorTexto(error) : { pausar: 'Anuncio pausado.', activar: 'Anuncio activado.', vendido: '¡Enhorabuena por la venta!', renovar: 'Anuncio renovado 90 días.' }[acc]);
+    vistaMisAnuncios();
+  };
+}
+
+/* ---------------- Mensajes recibidos ---------------- */
+async function vistaMensajes() {
+  if (!requiereSesion()) return;
+  const { data, error } = await sb.from('mensajes').select('id,nombre,contacto,texto,leido,creado_en,anuncio_id,anuncios!inner(marca,modelo,user_id)')
+    .eq('anuncios.user_id', usuario.id).order('creado_en', { ascending: false }).limit(200);
+  if (error) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(error.message)}</p></div></section>`; return; }
+  vista.innerHTML = `<section class="seccion"><div class="wrap" style="max-width:860px">
+    <h1>Mensajes de interesados</h1>
+    <p class="sub">${data.length ? 'Contesta directamente al teléfono o email que te han dejado.' : 'Aún no has recibido mensajes.'}</p>
+    <div class="lista">${data.map(m => `<div class="msg${m.leido ? '' : ' nuevo'}">
+      <b>${esc(m.nombre || 'Interesado')} · <a href="#anuncio/${m.anuncio_id}">${esc(m.anuncios.marca)} ${esc(m.anuncios.modelo)}</a></b>
+      <span style="color:var(--mute);font-size:14px">${new Date(m.creado_en).toLocaleString('es-ES')}${m.leido ? '' : ' · nuevo'}</span>
+      <p style="margin:0;white-space:pre-line">${esc(m.texto)}</p>
+      <p style="margin:0"><b>Contacto:</b> ${esc(m.contacto)}</p>
+    </div>`).join('')}</div></div></section>`;
+  const noLeidos = data.filter(m => !m.leido).map(m => m.id);
+  if (noLeidos.length) { await sb.from('mensajes').update({ leido: true }).in('id', noLeidos); pintarMenu(); }
+}
+
+/* ---------------- Acceso ---------------- */
+function vistaEntrar(modo) {
+  const reg = modo === 'registro';
+  vista.innerHTML = `<section class="seccion"><div class="wrap">
+    <h1>${reg ? 'Crear cuenta' : 'Entrar'}</h1>
+    <p class="sub">${reg ? 'Gratis. Con tu cuenta publicas y gestionas tus anuncios.' : 'Entra para publicar y gestionar tus anuncios.'}</p>
+    <form class="form estrecho" id="aform">
+      ${reg ? '<label>Nombre o empresa<input id="anombre" required maxlength="80" autocomplete="name"></label>' : ''}
+      <label>Email<input id="aemail" type="email" required autocomplete="email"></label>
+      <label>Contraseña<input id="aclave" type="password" required minlength="8" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+      ${reg ? '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="acepto" required style="width:auto;min-height:auto;margin-top:4px"> <span>He leído y acepto las <a href="legal/condiciones.html">condiciones de uso</a> y la <a href="legal/privacidad.html">política de privacidad</a>.</span></label>' : ''}
+      <div id="ares"></div>
+      <button class="btn" type="submit">${reg ? 'Crear cuenta' : 'Entrar'}</button>
+      <p style="margin:0">${reg ? '¿Ya tienes cuenta? <a href="#entrar">Entra aquí</a>' : '¿No tienes cuenta? <a href="#registro">Créala gratis</a> · <button type="button" class="link" id="olvido">He olvidado la contraseña</button>'}</p>
+    </form></div></section>`;
+  const res = $('ares');
+  $('aform').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    const email = $('aemail').value.trim(), password = $('aclave').value;
+    if (reg) {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre: $('anombre').value.trim() }, emailRedirectTo: location.origin + location.pathname } });
+      btn.disabled = false;
+      if (error) { res.innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
+      if (!data.session) { res.innerHTML = `<p class="ok">Te hemos enviado un email a ${esc(email)}. Pulsa el enlace para confirmar tu cuenta y después entra.</p>`; return; }
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      btn.disabled = false;
+      if (error) { res.innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
+    }
+    const volver = sessionStorage.getItem('truckea-volver'); sessionStorage.removeItem('truckea-volver');
+    location.hash = volver || '#mis-anuncios';
+  };
+  const olv = $('olvido');
+  if (olv) olv.onclick = async () => {
+    const email = $('aemail').value.trim();
+    if (!email) { res.innerHTML = '<p class="error">Escribe primero tu email arriba.</p>'; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '#nueva-clave' });
+    res.innerHTML = error ? `<p class="error">${esc(errorTexto(error))}</p>` : '<p class="ok">Si hay una cuenta con ese email, te llegará un enlace para poner una contraseña nueva.</p>';
+  };
+}
+
+function vistaNuevaClave() {
+  vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>Nueva contraseña</h1>
+    <form class="form estrecho" id="nform"><label>Contraseña nueva<input id="nclave" type="password" required minlength="8" autocomplete="new-password"></label><div id="nres"></div><button class="btn" type="submit">Guardar</button></form></div></section>`;
+  $('nform').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $('nclave').value });
+    if (error) { $('nres').innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
+    aviso('Contraseña cambiada.'); location.hash = '#mis-anuncios';
+  };
+}
+
+/* ---------------- Enrutado ---------------- */
+async function router() {
+  const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  if (/(access_token|error_description)=/.test(h)) return; // lo gestiona Supabase al volver del email
+  const [ruta, id] = h.split('/');
+  $('hero').hidden = true;
+  document.title = 'Truckea · Compraventa de camiones, remolques y furgonetas en España';
+  window.scrollTo(0, 0);
+  if (!ruta || catKeys.includes(ruta)) { if (catKeys.includes(ruta)) F.c = ruta; return vistaCatalogo(); }
+  vista.innerHTML = '<p class="cargando">Cargando…</p>';
+  if (ruta === 'anuncio' && id) return vistaAnuncio(id);
+  if (ruta === 'publicar') return vistaPublicar();
+  if (ruta === 'editar' && id) return vistaPublicar(id);
+  if (ruta === 'mis-anuncios') return vistaMisAnuncios();
+  if (ruta === 'mensajes') return vistaMensajes();
+  if (ruta === 'entrar') return usuario ? (location.hash = '#mis-anuncios') : vistaEntrar('entrar');
+  if (ruta === 'registro') return vistaEntrar('registro');
+  if (ruta === 'nueva-clave') return vistaNuevaClave();
+  vistaCatalogo();
+}
+
+async function cargarPerfil() {
+  perfil = null;
+  if (usuario) { const { data } = await sb.from('perfiles').select('*').eq('id', usuario.id).maybeSingle(); perfil = data; }
+}
+
+/* Portada: botones de categoría y buscador */
+$('heroCats').innerHTML = catKeys.map(k => `<button type="button" data-c="${k}">${esc(CATS[k].n)}</button>`).join('');
+$('heroCats').onclick = e => { const b = e.target.closest('button'); if (!b) return; F.c = b.dataset.c; vistaCatalogo().then(() => $('catalogo').scrollIntoView({ behavior: 'smooth' })); };
+$('heroForm').onsubmit = e => { e.preventDefault(); F.q = $('heroQ').value; if (location.hash && location.hash !== '#') location.hash = '#'; vistaCatalogo().then(() => $('catalogo').scrollIntoView({ behavior: 'smooth' })); };
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
+
+let iniciado = false;
+sb.auth.onAuthStateChange(async (evento, sesion) => {
+  usuario = sesion ? sesion.user : null;
+  setTimeout(async () => {
+    await cargarPerfil(); await pintarMenu();
+    if (evento === 'PASSWORD_RECOVERY') { location.hash = '#nueva-clave'; return; }
+    if (!iniciado) { iniciado = true; if (/access_token=/.test(location.hash)) history.replaceState(null, '', location.pathname); router(); }
+    else if (evento === 'SIGNED_OUT') router();
+  }, 0);
+});
+addEventListener('hashchange', router);
+})();
