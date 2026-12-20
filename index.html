@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://www.truckea.es/">
 <meta name="description" content="Compra y vende camiones, cabezas tractoras, remolques, semirremolques y furgonetas en toda España. Filtra por marca, modelo y tipo de carrocería: volquete, silo, tauliner, chasis, frigorífico…">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preload" as="image" href="https://images.unsplash.com/photo-1695222833131-54ee679ae8e5?auto=format&fit=crop&w=1920&q=70">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/base.css">
 <link rel="stylesheet" href="/css/app.css">
@@ -26,32 +27,15 @@
 
 <section class="hero" id="hero">
   <div class="wrap">
-    <div>
-      <h1>Camiones, remolques y furgonetas de toda España</h1>
-      <p>Encuentra el vehículo industrial que buscas por marca, modelo y tipo de carrocería, o publica el tuyo gratis en dos minutos.</p>
-      <form class="search" id="heroForm">
-        <input id="heroQ" type="search" placeholder="Ej.: Scania R 450, bañera, Sprinter…" aria-label="Buscar vehículos">
-        <button class="btn" type="submit">Buscar</button>
-      </form>
-      <div class="cats" id="heroCats"></div>
-    </div>
-    <svg viewBox="0 0 640 300" role="img" aria-label="Cabeza tractora con semirremolque tauliner en carretera">
-      <rect x="0" y="262" width="640" height="38" fill="#0e1b33"/>
-      <g fill="#fff" opacity=".55"><rect x="20" y="279" width="60" height="5"/><rect x="140" y="279" width="60" height="5"/><rect x="260" y="279" width="60" height="5"/><rect x="380" y="279" width="60" height="5"/><rect x="500" y="279" width="60" height="5"/></g>
-      <rect x="20" y="70" width="430" height="150" rx="6" fill="#f2f2f0"/>
-      <rect x="20" y="70" width="430" height="12" fill="#0e1b33"/>
-      <g stroke="#cfd2d4" stroke-width="3"><line x1="80" y1="86" x2="80" y2="216"/><line x1="140" y1="86" x2="140" y2="216"/><line x1="200" y1="86" x2="200" y2="216"/><line x1="260" y1="86" x2="260" y2="216"/><line x1="320" y1="86" x2="320" y2="216"/><line x1="380" y1="86" x2="380" y2="216"/></g>
-      <text x="235" y="165" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800" font-style="italic" font-size="48" fill="#1450d2">TRUCKEA.ES</text>
-      <rect x="20" y="220" width="440" height="12" fill="#2a2c2f"/>
-      <rect x="455" y="225" width="160" height="12" fill="#2a2c2f"/>
-      <path d="M478 228 V110 Q478 84 504 80 L578 74 Q602 72 610 96 L622 150 V228 Z" fill="#0e1b33"/>
-      <path d="M548 96 L590 92 Q600 92 603 104 L612 146 H548 Z" fill="#8fb4c9"/>
-      <rect x="490" y="96" width="46" height="50" rx="4" fill="#8fb4c9"/>
-      <rect x="610" y="190" width="14" height="22" rx="3" fill="#ffc21a"/>
-      <g fill="#111"><circle cx="90" cy="244" r="24"/><circle cx="146" cy="244" r="24"/><circle cx="202" cy="244" r="24"/><circle cx="500" cy="244" r="24"/><circle cx="590" cy="244" r="24"/></g>
-      <g fill="#9aa0a6"><circle cx="90" cy="244" r="10"/><circle cx="146" cy="244" r="10"/><circle cx="202" cy="244" r="10"/><circle cx="500" cy="244" r="10"/><circle cx="590" cy="244" r="10"/></g>
-    </svg>
+    <h1>Camiones, remolques y furgonetas de toda España</h1>
+    <p>Compra y vende vehículos industriales entre profesionales y particulares. Busca por marca, modelo o carrocería, o publica el tuyo gratis.</p>
+    <form class="search" id="heroForm">
+      <input id="heroQ" type="search" placeholder="Ej.: Scania R 450, bañera, Sprinter…" aria-label="Buscar vehículos">
+      <button class="btn" type="submit">Buscar</button>
+    </form>
+    <div class="cats" id="heroCats"></div>
   </div>
+  <a class="credito" href="https://unsplash.com/es/fotos/un-camion-blanco-conduciendo-por-un-camino-rural-ZhNYKwjRMh4" target="_blank" rel="noopener">Foto: Artem Balashevsky · Unsplash</a>
 </section>
 
 <main id="vista" tabindex="-1"><p class="cargando">Cargando…</p></main>

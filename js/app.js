@@ -797,7 +797,10 @@ async function cargarPerfil() {
 }
 
 /* Portada: botones de categoría y buscador */
-$('heroCats').innerHTML = catKeys.map(k => `<button type="button" data-c="${k}">${esc(CATS[k].n)}</button>`).join('');
+$('heroCats').innerHTML = catKeys.map(k => `<button type="button" data-c="${k}">${esc(CATS[k].n)}<small id="hc-${k}">&nbsp;</small></button>`).join('');
+Promise.all(catKeys.map(k => sb.from('anuncios').select('id', { count: 'exact', head: true }).eq('estado', 'activo').gt('expira_en', ahoraISO()).eq('categoria', k)))
+  .then(rs => rs.forEach((r, i) => { const n = r.count || 0; const el = $('hc-' + catKeys[i]); if (el) el.textContent = n === 1 ? '1 anuncio' : `${n.toLocaleString('es-ES')} anuncios`; }))
+  .catch(() => {});
 $('heroCats').onclick = e => { const b = e.target.closest('button'); if (!b) return; F.c = b.dataset.c; vistaCatalogo().then(() => $('catalogo').scrollIntoView({ behavior: 'smooth' })); };
 $('heroForm').onsubmit = e => { e.preventDefault(); F.q = $('heroQ').value; if (location.hash && location.hash !== '#') location.hash = '#'; vistaCatalogo().then(() => $('catalogo').scrollIntoView({ behavior: 'smooth' })); };
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
