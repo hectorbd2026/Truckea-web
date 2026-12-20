@@ -3,6 +3,7 @@
 (() => {
 'use strict';
 const C = window.TRUCKEA_CONFIG;
+const hashInicial = location.hash;
 const sb = window.supabase.createClient(C.url, C.clave);
 const $ = id => document.getElementById(id);
 const vista = $('vista');
@@ -809,14 +810,19 @@ function vistaEntrar(modo) {
   if (olv) olv.onclick = async () => {
     const email = $('aemail').value.trim();
     if (!email) { res.innerHTML = '<p class="error">Escribe primero tu email arriba.</p>'; return; }
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/#nueva-clave' });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' });
     res.innerHTML = error ? `<p class="error">${esc(errorTexto(error))}</p>` : '<p class="ok">Si hay una cuenta con ese email, te llegará un enlace para poner una contraseña nueva.</p>';
   };
 }
 
 function vistaNuevaClave() {
+  if (!usuario) {
+    vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>Enlace no válido</h1><p class="sub">Para cambiar la contraseña, abre el enlace del último correo de recuperación que te hayamos enviado. Si ha caducado, pide otro.</p><a class="btn" style="display:inline-flex;align-items:center" href="/#entrar">Ir a entrar</a></div></section>`;
+    return;
+  }
   vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>Nueva contraseña</h1>
-    <form class="form estrecho" id="nform"><label>Contraseña nueva<input id="nclave" type="password" required minlength="8" autocomplete="new-password"></label><div id="nres"></div><button class="btn" type="submit">Guardar</button></form></div></section>`;
+    <p class="sub">Elige la contraseña nueva para ${esc(usuario.email)}.</p>
+    <form class="form estrecho" id="nform"><label>Contraseña nueva <small>(mínimo 8 caracteres)</small><input id="nclave" type="password" required minlength="8" autocomplete="new-password"></label><div id="nres"></div><button class="btn" type="submit">Guardar</button></form></div></section>`;
   $('nform').onsubmit = async e => {
     e.preventDefault();
     const { error } = await sb.auth.updateUser({ password: $('nclave').value });
@@ -828,7 +834,16 @@ function vistaNuevaClave() {
 /* ---------------- Enrutado ---------------- */
 async function router() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  if (/(access_token|error_description)=/.test(h)) return; // lo gestiona Supabase al volver del email
+  if (/error_description=/.test(h)) {
+    const caducado = /expired|invalid/i.test(h);
+    history.replaceState(null, '', '/');
+    $('hero').hidden = true;
+    vista.innerHTML = `<section class="seccion"><div class="wrap"><h1>${caducado ? 'El enlace ha caducado' : 'El enlace no es válido'}</h1>
+      <p class="sub">Los enlaces de los correos solo valen una vez y durante un tiempo limitado. Pide uno nuevo.</p>
+      <a class="btn" style="display:inline-flex;align-items:center" href="/#entrar">Ir a entrar</a></div></section>`;
+    return;
+  }
+  if (/access_token=/.test(h)) return; // lo gestiona Supabase al volver del email
   // Direcciones antiguas #anuncio/id → /anuncio/id
   const vieja = h.match(/^anuncio\/([0-9a-f-]{36})$/i);
   if (vieja) { location.replace('/anuncio/' + vieja[1]); return; }
@@ -876,7 +891,9 @@ sb.auth.onAuthStateChange(async (evento, sesion) => {
   usuario = sesion ? sesion.user : null;
   setTimeout(async () => {
     await cargarPerfil(); await pintarMenu();
-    if (evento === 'PASSWORD_RECOVERY') { location.hash = '#nueva-clave'; return; }
+    if (evento === 'PASSWORD_RECOVERY' || (sesion && /type=recovery/.test(hashInicial) && !iniciado)) {
+      iniciado = true; history.replaceState(null, '', '/#nueva-clave'); router(); return;
+    }
     if (!iniciado) { iniciado = true; if (/access_token=/.test(location.hash)) history.replaceState(null, '', '/'); router(); }
     else if (evento === 'SIGNED_OUT') router();
   }, 0);
