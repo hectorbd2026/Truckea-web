@@ -955,7 +955,7 @@ async function router() {
   if (location.pathname !== '/') { history.replaceState(null, '', '/' + location.hash); }
   const [ruta, id] = h.split('/');
   $('hero').hidden = true;
-  document.title = 'Truckea · Compraventa de camiones, remolques y furgonetas en España';
+  document.title = 'Truckea · Compraventa de camiones, remolques, furgonetas y autocaravanas en España';
   window.scrollTo(0, 0);
   if (!ruta || catKeys.includes(ruta)) { if (catKeys.includes(ruta)) F.c = ruta; return vistaCatalogo(); }
   vista.innerHTML = '<p class="cargando">Cargando…</p>';
