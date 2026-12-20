@@ -29,10 +29,10 @@ nav a.btn{color:#fff;display:inline-flex;align-items:center}
 nav a.btn:hover{background:var(--redk)}
 
 
-.hero{position:relative;color:#fff;overflow:hidden;background:#0e1b33}
-.hero .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;align-items:center;padding-block:56px}
-.hero-foto{margin:0;border-radius:14px;overflow:hidden;aspect-ratio:4/3}
-.hero-foto img{width:100%;height:100%;object-fit:cover;object-position:45% 62%;display:block}
+.hero{position:relative;color:#fff;overflow:hidden;background:#0e1b33 url("https://images.unsplash.com/photo-1651928977880-ffb2d963b6b4?auto=format&fit=max&q=78&w=2400") center 58%/cover no-repeat;background-image:image-set(url("https://images.unsplash.com/photo-1651928977880-ffb2d963b6b4?auto=format&fit=max&q=78&w=2400") 1x,url("https://images.unsplash.com/photo-1651928977880-ffb2d963b6b4?auto=format&fit=max&q=78&w=4288") 2x)}
+.hero::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(14,27,51,.88) 0%,rgba(14,27,51,.7) 38%,rgba(14,27,51,.15) 70%,rgba(14,27,51,0) 100%)}
+.hero .wrap{position:relative;padding-block:76px 68px}
+.hero-txt{max-width:620px}
 .hero h1{font-size:clamp(32px,3.8vw,52px);max-width:13em;line-height:1.02}
 .hero p{font-size:18px;max-width:34em;opacity:.92;margin:14px 0 24px}
 .search{display:flex;gap:8px;background:#fff;border-radius:10px;padding:6px;max-width:600px}
@@ -44,7 +44,7 @@ nav a.btn:hover{background:var(--redk)}
 .cats button:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.5)}
 .credito{position:absolute;right:12px;bottom:8px;font-size:11px;color:rgba(255,255,255,.6);text-decoration:none}
 .credito:hover{color:#fff}
-@media(max-width:820px){.hero .wrap{grid-template-columns:1fr;gap:24px}.hero-foto{order:-1;aspect-ratio:16/9}.hero .wrap{padding-block:40px 44px}.cats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){.hero{background-position:72% center}.hero::before{background:rgba(14,27,51,.72)}.hero .wrap{padding-block:40px 44px}.cats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 
 #catalogo{padding:36px 0 56px}
