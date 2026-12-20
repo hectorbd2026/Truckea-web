@@ -57,7 +57,7 @@ async function pintarMenu() {
     }
   }
   $('menu').innerHTML = usuario
-    ? `<a href="/#">Comprar</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a>${perfil && perfil.es_admin ? `<a href="/#admin">Admin${pend ? ` (${pend})` : ''}</a>` : ''}<button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
+    ? `<a href="/#">Comprar</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a>${perfil && perfil.es_admin ? `<a href="/#admin">Admin${pend ? ` (${pend})` : ''}</a>` : ''}<a href="/#cuenta">Mi cuenta</a><button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
     : `<a href="/#">Comprar</a><a href="/#entrar">Entrar</a><a href="/#publicar" class="btn">Publicar anuncio</a>`;
   const s = $('salir');
   if (s) s.onclick = async () => { await sb.auth.signOut(); aviso('Has cerrado sesión.'); location.hash = '#'; };
@@ -101,6 +101,7 @@ async function vistaCatalogo() {
         <div class="bar">
           <h2 id="count">Vehículos</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn alt" id="alerta" type="button" title="Te avisamos por email cuando se publique algo así">🔔 Crear alerta</button>
             <button class="btn alt mob" id="toggleF" type="button" aria-controls="filters" aria-expanded="false">Filtros</button>
             <select id="sort" aria-label="Ordenar">
               <option value="rec">Más recientes</option><option value="pa">Precio: menor a mayor</option>
@@ -188,6 +189,7 @@ async function vistaCatalogo() {
   };
 
   filtrosOpciones(); cargar();
+  $('alerta').onclick = () => crearAlerta();
   let tq;
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { F.c = b.dataset.c; filtrosOpciones(); cargar(); } };
   $('fq').oninput = e => { F.q = e.target.value; clearTimeout(tq); tq = setTimeout(cargar, 350); };
@@ -244,6 +246,10 @@ async function vistaAnuncio(id) {
             <div id="cok"></div>
           </form>`}
         </div>
+        <div class="compartir">
+          <a class="btn wa" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${a.marca} ${a.modelo}${a.anio ? ' ' + a.anio : ''} · ${eur(a.precio)}${a.provincia ? ' · ' + a.provincia : ''}\n${location.origin}/anuncio/${a.id}`)}">Compartir por WhatsApp</a>
+          <button class="btn alt" id="copiar" type="button">Copiar enlace</button>
+        </div>
         <p style="margin-top:14px"><button class="link" id="denunciar" type="button">Denunciar este anuncio</button></p>
         <p style="font-size:14px;color:var(--mute)">Consejo: ve el vehículo en persona, comprueba su documentación y su situación en la DGT, y no adelantes dinero sin garantías.</p>
       </div>
@@ -266,7 +272,123 @@ async function vistaAnuncio(id) {
     };
   }
   $('denunciar').onclick = () => abrirDenuncia(a.id);
+  $('copiar').onclick = async () => {
+    const url = `${location.origin}/anuncio/${a.id}`;
+    if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) { try { await navigator.share({ title: `${a.marca} ${a.modelo} · Truckea`, url }); return; } catch { /* cancelado */ } }
+    try { await navigator.clipboard.writeText(url); aviso('Enlace copiado.'); } catch { prompt('Copia el enlace:', url); }
+  };
   vista.querySelectorAll('[data-mod]').forEach(b => { b.onclick = () => moderar(b.dataset.mod, a, () => vistaAnuncio(a.id)); });
+}
+
+/* ---------------- Alertas de búsqueda ---------------- */
+function nombreAlerta(f) {
+  const partes = [];
+  partes.push(f.c && f.c !== 'todos' ? CATS[f.c].n : 'Vehículos');
+  if (f.m) partes.push(f.m + (f.mo ? ' ' + f.mo : ''));
+  if (f.b && f.b.length) partes.push(f.b.join(', '));
+  if (f.q) partes.push(`«${f.q}»`);
+  if (f.pr) partes.push('en ' + f.pr);
+  if (f.pmin || f.pmax) partes.push(f.pmin && f.pmax ? `${eur(f.pmin)} – ${eur(f.pmax)}` : f.pmax ? `hasta ${eur(f.pmax)}` : `desde ${eur(f.pmin)}`);
+  if (f.y) partes.push(`desde ${f.y}`);
+  if (f.km) partes.push(`hasta ${kmf(f.km)}`);
+  if (f.f) partes.push(f.f);
+  return partes.join(' · ').slice(0, 200);
+}
+async function crearAlerta() {
+  if (!requiereSesion()) return;
+  const filtros = { c: F.c, q: F.q.trim(), m: F.m, mo: F.mo, b: F.b.slice(), pr: F.pr, pmin: F.pmin, pmax: F.pmax, y: F.y, km: F.km, f: F.f };
+  const nombre = nombreAlerta(filtros);
+  $('dlgBody').innerHTML = `<form class="form estrecho" id="aform" style="max-width:none">
+    <h2 style="font-size:26px">🔔 Crear alerta</h2>
+    <p style="margin:0;color:var(--mute)">Te mandaremos un email cada mañana si se publican vehículos nuevos con estos filtros. Puedes borrarla cuando quieras en «Mi cuenta».</p>
+    <label>Nombre de la alerta<input id="anom" maxlength="200" required value="${esc(nombre)}"></label>
+    <div style="display:flex;gap:8px"><button class="btn" type="submit">Crear alerta</button><button class="btn alt" type="button" id="acerrar">Cancelar</button></div>
+    <div id="ares"></div></form>`;
+  $('dlg').showModal();
+  $('acerrar').onclick = () => $('dlg').close();
+  $('aform').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.from('alertas').insert({ nombre: $('anom').value.trim() || nombre, filtros });
+    if (error) { $('ares').innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
+    $('dlg').close(); aviso('Alerta creada. Te avisaremos por email.');
+  };
+}
+
+/* ---------------- Mi cuenta ---------------- */
+async function vistaCuenta() {
+  if (!requiereSesion()) return;
+  const [{ data: al }] = await Promise.all([sb.from('alertas').select('id,nombre,creado_en').order('creado_en', { ascending: false }), cargarPerfil()]);
+  const p = perfil || {};
+  vista.innerHTML = `<section class="seccion"><div class="wrap cuenta">
+    <h1>Mi cuenta</h1>
+    <p class="sub">${esc(usuario.email)}</p>
+
+    <form class="form" id="fperfil"><h2>Mis datos</h2>
+      <label>Nombre<input id="unombre" maxlength="80" value="${esc(p.nombre || '')}"></label>
+      <label>Provincia<select id="uprov">${opts(PROV, 'Sin indicar')}</select></label>
+      <label class="check"><input type="checkbox" id="upro" ${p.es_profesional ? 'checked' : ''}> Soy profesional (empresa, concesionario, compraventa)</label>
+      <label id="uempBox" ${p.es_profesional ? '' : 'hidden'}>Nombre de la empresa<input id="uemp" maxlength="120" value="${esc(p.empresa || '')}"></label>
+      <div><button class="btn" type="submit">Guardar mis datos</button></div>
+    </form>
+
+    <form class="form" id="fclave"><h2>Cambiar contraseña</h2>
+      <label>Nueva contraseña<input id="uclave" type="password" minlength="8" required autocomplete="new-password"></label>
+      <div><button class="btn" type="submit">Cambiar contraseña</button></div>
+    </form>
+
+    <div class="form"><h2>Mis alertas de búsqueda</h2>
+      ${al && al.length ? `<div id="ualertas">${al.map(x => `<div class="fila-al"><span>🔔 ${esc(x.nombre)}</span><button class="btn alt" type="button" data-borrar="${x.id}">Borrar</button></div>`).join('')}</div>`
+        : '<p style="margin:0;color:var(--mute)">No tienes alertas. Para crear una, filtra lo que buscas en el catálogo y pulsa «🔔 Crear alerta».</p>'}
+    </div>
+
+    <div class="form"><h2>Mis datos personales</h2>
+      <p style="margin:0">Puedes descargar una copia de todos tus datos en Truckea: tu perfil, tus anuncios, tus mensajes y tus alertas.</p>
+      <div><button class="btn alt" type="button" id="udescargar">Descargar mis datos</button></div>
+    </div>
+
+    <div class="form peligro"><h2>Darme de baja</h2>
+      <p style="margin:0">Se borrarán <b>para siempre</b> tu cuenta, tus anuncios con sus fotos, tus mensajes y tus alertas. No se puede deshacer.</p>
+      <label>Para confirmar, escribe <b>BORRAR</b><input id="uconf" autocomplete="off"></label>
+      <div><button class="btn rojo" type="button" id="ubaja">Borrar mi cuenta</button></div>
+    </div>
+  </div></section>`;
+  $('uprov').value = p.provincia || '';
+  $('upro').onchange = () => { $('uempBox').hidden = !$('upro').checked; };
+  $('fperfil').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.from('perfiles').update({ nombre: $('unombre').value.trim(), provincia: $('uprov').value || null, es_profesional: $('upro').checked, empresa: $('upro').checked ? ($('uemp').value.trim() || null) : null }).eq('id', usuario.id);
+    aviso(error ? errorTexto(error) : 'Datos guardados.'); if (!error) cargarPerfil();
+  };
+  $('fclave').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $('uclave').value });
+    aviso(error ? errorTexto(error) : 'Contraseña cambiada.'); if (!error) $('fclave').reset();
+  };
+  const ua = $('ualertas');
+  if (ua) ua.onclick = async e => {
+    const b = e.target.closest('[data-borrar]'); if (!b) return;
+    const { error } = await sb.from('alertas').delete().eq('id', b.dataset.borrar);
+    aviso(error ? errorTexto(error) : 'Alerta borrada.'); vistaCuenta();
+  };
+  $('udescargar').onclick = async () => {
+    const [an, me, rec, al2] = await Promise.all([
+      sb.from('anuncios').select('*, fotos(ruta,orden)').eq('user_id', usuario.id),
+      sb.from('mensajes').select('*').eq('remitente_id', usuario.id),
+      sb.from('mensajes').select('*, anuncios!inner(user_id)').eq('anuncios.user_id', usuario.id),
+      sb.from('alertas').select('*'),
+    ]);
+    const datos = { exportado: new Date().toISOString(), cuenta: { email: usuario.email, creada: usuario.created_at }, perfil, anuncios: an.data, mensajes_enviados: me.data, mensajes_recibidos: (rec.data || []).map(({ anuncios, ...m }) => m), alertas: al2.data };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(datos, null, 2)], { type: 'application/json' }));
+    const enl = document.createElement('a'); enl.href = url; enl.download = 'mis-datos-truckea.json'; enl.click(); URL.revokeObjectURL(url);
+  };
+  $('ubaja').onclick = async () => {
+    if ($('uconf').value.trim() !== 'BORRAR') { aviso('Escribe BORRAR para confirmar.'); return; }
+    $('ubaja').disabled = true;
+    const { data, error } = await sb.functions.invoke('borrar-cuenta', { body: { confirmacion: 'BORRAR' } });
+    if (error || !data || !data.ok) { $('ubaja').disabled = false; aviso((data && data.error) || 'No se ha podido borrar la cuenta. Escríbenos a info@truckea.es'); return; }
+    await sb.auth.signOut();
+    vista.innerHTML = '<section class="seccion"><div class="wrap"><h1>Cuenta borrada</h1><p class="sub">Hemos borrado tu cuenta y todos tus datos. Gracias por usar Truckea.</p><a class="btn" style="display:inline-flex;align-items:center" href="/#">Ir a la portada</a></div></section>';
+  };
 }
 
 /* ---------------- Moderación (solo administrador) ---------------- */
@@ -662,6 +784,7 @@ async function router() {
   if (ruta === 'mis-anuncios') return vistaMisAnuncios();
   if (ruta === 'mensajes') return vistaMensajes();
   if (ruta === 'admin') return vistaAdmin();
+  if (ruta === 'cuenta') return vistaCuenta();
   if (ruta === 'entrar') return usuario ? (location.hash = '#mis-anuncios') : vistaEntrar('entrar');
   if (ruta === 'registro') return vistaEntrar('registro');
   if (ruta === 'nueva-clave') return vistaNuevaClave();
