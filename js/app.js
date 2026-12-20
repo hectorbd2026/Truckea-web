@@ -230,8 +230,9 @@ async function vistaAnuncio(id) {
       e.preventDefault();
       if (!requiereSesion()) return;
       const btn = cf.querySelector('button'); btn.disabled = true;
-      const { error } = await sb.from('mensajes').insert({ anuncio_id: a.id, remitente_id: usuario.id, nombre: $('cnombre').value.trim(), contacto: $('ccontacto').value.trim(), texto: $('ctexto').value.trim() });
+      const { data: nuevo, error } = await sb.from('mensajes').insert({ anuncio_id: a.id, remitente_id: usuario.id, nombre: $('cnombre').value.trim(), contacto: $('ccontacto').value.trim(), texto: $('ctexto').value.trim() }).select('id').single();
       btn.disabled = false;
+      if (!error && nuevo) sb.functions.invoke('avisar-mensaje', { body: { mensaje_id: nuevo.id } }).catch(() => {});
       $('cok').innerHTML = error ? `<p class="error">${esc(errorTexto(error))}</p>` : '<p class="ok">Mensaje enviado. El vendedor te contestará al teléfono o email que has dejado.</p>';
       if (!error) cf.reset();
     };
