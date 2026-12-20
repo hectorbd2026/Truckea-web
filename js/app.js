@@ -104,6 +104,7 @@ async function vistaCatalogo() {
             </select>
           </div>
         </div>
+        <div class="zona-dest" id="zonaDest" hidden><h3>Destacados</h3><div class="grid" id="gridDest"></div></div>
         <div class="grid" id="grid"></div>
         <p style="text-align:center;margin-top:20px"><button class="btn alt" id="mas" type="button" hidden>Ver más anuncios</button></p>
       </div>
@@ -139,31 +140,46 @@ async function vistaCatalogo() {
   const cargar = async (anadir) => {
     const mia = ++peticion;
     if (!anadir) { F.pagina = 0; $('grid').innerHTML = '<p class="cargando" style="grid-column:1/-1">Buscando…</p>'; }
-    let q = sb.from('anuncios')
-      .select('id,categoria,marca,modelo,carroceria,anio,km,precio,provincia,combustible,destacado_hasta,creado_en,fotos(ruta,orden)', { count: 'exact' })
-      .eq('estado', 'activo').gt('expira_en', ahoraISO());
-    if (F.c !== 'todos') q = q.eq('categoria', F.c);
-    if (F.m) q = q.eq('marca', F.m);
-    if (F.mo) q = q.eq('modelo', F.mo);
-    if (F.b.length) q = q.in('carroceria', F.b);
-    if (F.pr) q = q.eq('provincia', F.pr);
-    if (F.pmin) q = q.gte('precio', +F.pmin);
-    if (F.pmax) q = q.lte('precio', +F.pmax);
-    if (F.y) q = q.gte('anio', +F.y);
-    if (F.km) q = q.lte('km', +F.km);
-    if (F.f) q = q.eq('combustible', F.f);
-    const t = limpiaBusqueda(F.q);
-    if (t) q = q.or(['marca', 'modelo', 'carroceria', 'provincia', 'descripcion'].map(c => `${c}.ilike.*${t}*`).join(','));
-    q = q.order('destacado_hasta', { ascending: false, nullsFirst: false });
-    const orden = { rec: ['creado_en', false], pa: ['precio', true], pd: ['precio', false], ya: ['anio', false], ka: ['km', true] }[F.sort];
+    const hace1h = new Date(Date.now() - 36e5).toISOString(), ahora = ahoraISO();
+    const filtra = q => {
+      q = q.eq('estado', 'activo').gt('expira_en', ahora);
+      if (F.c !== 'todos') q = q.eq('categoria', F.c);
+      if (F.m) q = q.eq('marca', F.m);
+      if (F.mo) q = q.eq('modelo', F.mo);
+      if (F.b.length) q = q.in('carroceria', F.b);
+      if (F.pr) q = q.eq('provincia', F.pr);
+      if (F.pmin) q = q.gte('precio', +F.pmin);
+      if (F.pmax) q = q.lte('precio', +F.pmax);
+      if (F.y) q = q.gte('anio', +F.y);
+      if (F.km) q = q.lte('km', +F.km);
+      if (F.f) q = q.eq('combustible', F.f);
+      const t = limpiaBusqueda(F.q);
+      if (t) q = q.or(['marca', 'modelo', 'carroceria', 'provincia', 'descripcion'].map(c => `${c}.ilike.*${t}*`).join(','));
+      return q;
+    };
+    const CAMPOS = 'id,categoria,marca,modelo,carroceria,anio,km,precio,provincia,combustible,destacado_hasta,subido_en,creado_en,fotos(ruta,orden)';
+    // Zona de destacados: los que llevan menos de 1 hora subidos (fijados arriba), en orden al azar, máx. 4
+    const zona = !anadir && F.sort === 'rec';
+    const pFijados = zona ? filtra(sb.from('anuncios').select(CAMPOS)).gt('destacado_hasta', ahora).gt('subido_en', hace1h).limit(40) : null;
+    // Lista normal: por último en subir (los fijados no se repiten aquí mientras están arriba)
+    let q = filtra(sb.from('anuncios').select(CAMPOS, { count: 'exact' }));
+    if (F.sort === 'rec') q = q.or(`destacado_hasta.is.null,destacado_hasta.lte.${ahora},subido_en.lte.${hace1h}`);
+    const orden = { rec: ['subido_en', false], pa: ['precio', true], pd: ['precio', false], ya: ['anio', false], ka: ['km', true] }[F.sort];
     q = q.order(orden[0], { ascending: orden[1], nullsFirst: false }).range(F.pagina * POR_PAGINA, F.pagina * POR_PAGINA + POR_PAGINA - 1);
-    const { data, error, count } = await q;
+    const [{ data, error, count }, fij] = await Promise.all([q, pFijados || Promise.resolve({ data: [] })]);
     if (mia !== peticion) return;
     if (error) { $('grid').innerHTML = `<p class="error" style="grid-column:1/-1">No se han podido cargar los anuncios. ${esc(error.message)}</p>`; return; }
-    $('count').textContent = `${count || 0} ${count === 1 ? 'vehículo' : 'vehículos'}${F.c !== 'todos' ? ' · ' + CATS[F.c].n.toLowerCase() : ''}`;
-    const html = data.map(a => `<a class="card" href="#anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`).join('');
+    const fijados = (fij.data || []).sort(() => Math.random() - .5).slice(0, 4);
+    const total = (count || 0) + (zona ? (fij.data || []).length : 0);
+    $('count').textContent = `${total} ${total === 1 ? 'vehículo' : 'vehículos'}${F.c !== 'todos' ? ' · ' + CATS[F.c].n.toLowerCase() : ''}`;
+    const tarjeta = a => `<a class="card${destacado(a) ? ' destacada' : ''}" href="#anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`;
+    if (!anadir) {
+      $('zonaDest').hidden = !fijados.length;
+      $('gridDest').innerHTML = fijados.map(tarjeta).join('');
+    }
+    const html = data.map(tarjeta).join('');
     if (anadir) $('grid').insertAdjacentHTML('beforeend', html);
-    else $('grid').innerHTML = html || `<div class="empty" style="grid-column:1/-1"><h3 style="font-size:26px">No hay vehículos con estos filtros</h3><p>Prueba a quitar alguno, o sé el primero en anunciar el tuyo.</p><a class="btn" style="display:inline-flex;align-items:center" href="#publicar">Publicar anuncio</a></div>`;
+    else $('grid').innerHTML = html || (fijados.length ? '' : `<div class="empty" style="grid-column:1/-1"><h3 style="font-size:26px">No hay vehículos con estos filtros</h3><p>Prueba a quitar alguno, o sé el primero en anunciar el tuyo.</p><a class="btn" style="display:inline-flex;align-items:center" href="#publicar">Publicar anuncio</a></div>`);
     $('mas').hidden = (F.pagina + 1) * POR_PAGINA >= (count || 0);
   };
 
@@ -405,9 +421,14 @@ async function vistaMisAnuncios() {
   const { data, error } = await sb.from('anuncios').select('*, fotos(ruta,orden)').eq('user_id', usuario.id).order('creado_en', { ascending: false });
   if (error) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(error.message)}</p></div></section>`; return; }
   const caducado = a => new Date(a.expira_en) <= new Date();
+  const proxSubida = a => a.subido_gratis_en ? new Date(new Date(a.subido_gratis_en).getTime() + 864e5) : null;
+  const subirBtn = a => { const p = proxSubida(a);
+    return p && p > new Date()
+      ? `<button class="btn alt" disabled title="Podrás volver a subirlo el ${p.toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}">Subir (de nuevo ${p.toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' })})</button>`
+      : `<button class="btn" data-acc="subir" data-id="${a.id}">Subir al primer puesto</button>`; };
   vista.innerHTML = `<section class="seccion"><div class="wrap">
     <h1>Mis anuncios</h1>
-    <p class="sub">${data.length ? `Tienes ${data.length} ${data.length === 1 ? 'anuncio' : 'anuncios'}.` : 'Todavía no has publicado ningún anuncio.'}</p>
+    <p class="sub">${data.length ? `Tienes ${data.length} ${data.length === 1 ? 'anuncio' : 'anuncios'}. Puedes subir cada anuncio al primer puesto gratis una vez cada 24 horas.` : 'Todavía no has publicado ningún anuncio.'}</p>
     <div class="lista" id="lista">${data.map(a => `
       <div class="fila">
         <a href="#anuncio/${a.id}">${img(a, a.fotos)}</a>
@@ -421,6 +442,7 @@ async function vistaMisAnuncios() {
         <div class="acciones">
           ${a.estado === 'retirado' ? '<span style="font-size:13px;color:var(--mute)">Retirado por incumplir las condiciones</span>' : `
           <a class="btn alt" style="display:inline-flex;align-items:center" href="#editar/${a.id}">Editar</a>
+          ${a.estado === 'activo' && !caducado(a) ? subirBtn(a) : ''}
           ${a.estado === 'activo' && !caducado(a) ? `<button class="btn alt" data-acc="pausar" data-id="${a.id}">Pausar</button>` : ''}
           ${a.estado === 'pausado' ? `<button class="btn alt" data-acc="activar" data-id="${a.id}">Activar</button>` : ''}
           ${caducado(a) || a.estado === 'activo' ? `<button class="btn alt" data-acc="renovar" data-id="${a.id}">Renovar 90 días</button>` : ''}
@@ -445,6 +467,12 @@ async function vistaMisAnuncios() {
         $('dlg').close(); aviso(error ? errorTexto(error) : 'Anuncio borrado.'); vistaMisAnuncios();
       };
       return;
+    }
+    if (acc === 'subir') {
+      b.disabled = true;
+      const { error } = await sb.rpc('subir_anuncio', { p_id: id });
+      aviso(error ? error.message : 'Anuncio subido al primer puesto. Podrás volver a subirlo dentro de 24 horas.');
+      vistaMisAnuncios(); return;
     }
     const cambio = { pausar: { estado: 'pausado' }, activar: { estado: 'activo' }, vendido: { estado: 'vendido' },
       renovar: { estado: 'activo', expira_en: new Date(Date.now() + 90 * 864e5).toISOString() } }[acc];
