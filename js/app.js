@@ -18,6 +18,34 @@ const destacado = a => a.destacado_hasta && new Date(a.destacado_hasta) > new Da
 
 let usuario = null;
 let perfil = null;
+let favIds = new Set();
+const corazon = id => `<button type="button" class="fav" data-fav="${id}" aria-pressed="${favIds.has(id)}" aria-label="${favIds.has(id) ? 'Quitar de favoritos' : 'Guardar en favoritos'}" title="${favIds.has(id) ? 'Quitar de favoritos' : 'Guardar en favoritos'}">${favIds.has(id) ? '♥' : '♡'}</button>`;
+async function cargarFavoritos() {
+  favIds = new Set();
+  if (!usuario) return;
+  const { data } = await sb.from('favoritos').select('anuncio_id');
+  (data || []).forEach(f => favIds.add(f.anuncio_id));
+}
+async function alternarFavorito(id) {
+  if (!usuario) { aviso('Entra o crea una cuenta para guardar favoritos.'); requiereSesion(); return; }
+  const tenia = favIds.has(id);
+  const { error } = tenia
+    ? await sb.from('favoritos').delete().eq('anuncio_id', id)
+    : await sb.from('favoritos').insert({ anuncio_id: id });
+  if (error) { aviso(errorTexto(error)); return; }
+  tenia ? favIds.delete(id) : favIds.add(id);
+  document.querySelectorAll(`[data-fav="${id}"]`).forEach(b => {
+    const on = favIds.has(id); b.setAttribute('aria-pressed', on);
+    if (b.classList.contains('fav')) b.textContent = on ? '♥' : '♡';
+    else b.textContent = on ? '♥ En favoritos' : '♡ Guardar en favoritos';
+    b.title = on ? 'Quitar de favoritos' : 'Guardar en favoritos';
+  });
+  aviso(tenia ? 'Quitado de favoritos.' : 'Guardado. Te avisaremos si baja de precio o se vende.');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-fav]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation(); alternarFavorito(b.dataset.fav);
+}, true);
 
 function aviso(txt) {
   const el = $('aviso'); el.textContent = txt; el.classList.add('ver');
@@ -57,7 +85,7 @@ async function pintarMenu() {
     }
   }
   $('menu').innerHTML = usuario
-    ? `<a href="/#">Comprar</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a>${perfil && perfil.es_admin ? `<a href="/#admin">Admin${pend ? ` (${pend})` : ''}</a>` : ''}<a href="/#cuenta">Mi cuenta</a><button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
+    ? `<a href="/#">Comprar</a><a href="/#favoritos">Favoritos</a><a href="/#mis-anuncios">Mis anuncios</a><a href="/#mensajes">Mensajes${n ? ` (${n})` : ''}</a>${perfil && perfil.es_admin ? `<a href="/#admin">Admin${pend ? ` (${pend})` : ''}</a>` : ''}<a href="/#cuenta">Mi cuenta</a><button class="salir" id="salir" type="button">Salir</button><a href="/#publicar" class="btn">Publicar anuncio</a>`
     : `<a href="/#">Comprar</a><a href="/#entrar">Entrar</a><a href="/#publicar" class="btn">Publicar anuncio</a>`;
   const s = $('salir');
   if (s) s.onclick = async () => { await sb.auth.signOut(); aviso('Has cerrado sesión.'); location.hash = '#'; };
@@ -177,7 +205,7 @@ async function vistaCatalogo() {
     const fijados = (fij.data || []).sort(() => Math.random() - .5).slice(0, 4);
     const total = (count || 0) + (zona ? (fij.data || []).length : 0);
     $('count').textContent = `${total} ${total === 1 ? 'vehículo' : 'vehículos'}${F.c !== 'todos' ? ' · ' + CATS[F.c].n.toLowerCase() : ''}`;
-    const tarjeta = a => `<a class="card${destacado(a) ? ' destacada' : ''}" href="/anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`;
+    const tarjeta = a => `<a class="card${destacado(a) ? ' destacada' : ''}" href="/anuncio/${a.id}"><div class="pic">${img(a, a.fotos)}${corazon(a.id)}<span class="tag${destacado(a) ? ' dest' : ''}">${destacado(a) ? 'Destacado' : esc(a.carroceria)}</span></div><div class="bd"><h3>${esc(a.marca)} ${esc(a.modelo)}</h3><div class="meta">${esc(CATS[a.categoria].s)} · ${esc(a.carroceria)}</div><div class="meta">${[a.anio, kmf(a.km), a.provincia].filter(Boolean).map(esc).join(' · ')}</div><div class="pr"><b>${eur(a.precio)}</b></div></div></a>`;
     if (!anadir) {
       $('zonaDest').hidden = !fijados.length;
       $('gridDest').innerHTML = fijados.map(tarjeta).join('');
@@ -214,6 +242,10 @@ async function vistaAnuncio(id) {
   const fotos = (a.fotos || []).sort((x, y) => x.orden - y.orden);
   const mio = usuario && usuario.id === a.user_id;
   const adm = perfil && perfil.es_admin;
+  if (!mio && a.estado === 'activo') {
+    const k = 'truckea-visto-' + a.id;
+    try { if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, '1'); sb.rpc('sumar_visita', { p_id: a.id }).then(() => {}, () => {}); } } catch { /* sin almacenamiento */ }
+  }
   const filas = [['Categoría', CATS[a.categoria].s], [CATS[a.categoria].t, a.carroceria], ['Marca', a.marca], ['Modelo', a.modelo], ['Año', a.anio], ['Kilómetros', kmf(a.km)], ['Combustible', a.combustible], ['Provincia', a.provincia]].filter(r => r[1]);
   vista.innerHTML = `<section class="seccion"><div class="wrap">
     <p style="margin:0 0 14px"><a href="/#">← Volver al catálogo</a></p>
@@ -230,6 +262,8 @@ async function vistaAnuncio(id) {
         ${a.estado !== 'activo' ? `<p class="estado ${esc(a.estado)}">${esc(a.estado)}</p>` : ''}
         <h1>${esc(a.marca)} ${esc(a.modelo)}</h1>
         <div class="precio">${eur(a.precio)} <span style="font:500 15px Barlow,sans-serif;color:var(--mute)">${vend && vend.es_profesional ? '+ IVA' : ''}</span></div>
+        <div class="fichabar">${mio ? '' : `<button type="button" class="btn alt favbtn" data-fav="${a.id}" aria-pressed="${favIds.has(a.id)}">${favIds.has(a.id) ? '♥ En favoritos' : '♡ Guardar en favoritos'}</button>`}
+          <span class="vistas">👁 ${Number(a.visitas || 0).toLocaleString('es-ES')} ${a.visitas === 1 ? 'visita' : 'visitas'}</span></div>
         <dl class="specs">${filas.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>
         <p class="desc">${esc(a.descripcion)}</p>
         <div class="caja">
@@ -312,6 +346,32 @@ async function crearAlerta() {
     if (error) { $('ares').innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
     $('dlg').close(); aviso('Alerta creada. Te avisaremos por email.');
   };
+}
+
+/* ---------------- Favoritos ---------------- */
+async function vistaFavoritos() {
+  if (!requiereSesion()) return;
+  const { data, error } = await sb.rpc('mis_favoritos');
+  if (error) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(error.message)}</p></div></section>`; return; }
+  const foto = f => f.foto ? `<img src="${esc(fotoURL(f.foto))}" alt="" loading="lazy">` : art({ c: f.categoria, b: f.carroceria, col: colorDe(f.anuncio_id) });
+  const etiqueta = f => f.situacion === 'vendido' ? '<span class="estado retirado">vendido</span>'
+    : f.situacion === 'no_disponible' ? '<span class="estado pausado">no disponible</span>'
+    : f.precio_guardado != null && f.precio < f.precio_guardado ? `<span class="estado activo">ha bajado ${eur(f.precio_guardado - f.precio)}</span>` : '';
+  vista.innerHTML = `<section class="seccion"><div class="wrap">
+    <h1>Mis favoritos</h1>
+    <p class="sub">${data.length ? 'Te avisamos por email si alguno baja de precio o se vende.' : 'Todavía no tienes favoritos. Pulsa el ♡ de cualquier anuncio para guardarlo y te avisaremos si baja de precio o se vende.'}</p>
+    <div class="lista">${data.map(f => `
+      <div class="fila${f.situacion !== 'disponible' ? ' apagada' : ''}">
+        ${f.situacion === 'disponible' ? `<a href="/anuncio/${f.anuncio_id}">${foto(f)}</a>` : foto(f)}
+        <div>
+          <h3>${f.situacion === 'disponible' ? `<a href="/anuncio/${f.anuncio_id}">${esc(f.marca)} ${esc(f.modelo)}</a>` : `${esc(f.marca)} ${esc(f.modelo)}`}</h3>
+          <div class="meta" style="color:var(--mute);font-size:14px">${[f.anio, kmf(f.km), f.provincia].filter(Boolean).map(esc).join(' · ')}</div>
+          <div style="margin-top:4px"><b>${eur(f.precio)}</b>${f.precio_guardado != null && f.precio !== f.precio_guardado ? ` <s style="color:var(--mute);font-size:14px">${eur(f.precio_guardado)}</s>` : ''} ${etiqueta(f)}</div>
+        </div>
+        <div class="acciones"><button class="btn alt" type="button" data-fav="${f.anuncio_id}" aria-pressed="true">Quitar</button></div>
+      </div>`).join('')}</div>
+  </div></section>`;
+  vista.querySelectorAll('.acciones [data-fav]').forEach(b => b.addEventListener('click', () => setTimeout(vistaFavoritos, 400)));
 }
 
 /* ---------------- Mi cuenta ---------------- */
@@ -625,7 +685,11 @@ async function vistaPublicar(editId) {
 /* ---------------- Mis anuncios ---------------- */
 async function vistaMisAnuncios() {
   if (!requiereSesion()) return;
-  const { data, error } = await sb.from('anuncios').select('*, fotos(ruta,orden)').eq('user_id', usuario.id).order('creado_en', { ascending: false });
+  const [{ data, error }, { data: fv }] = await Promise.all([
+    sb.from('anuncios').select('*, fotos(ruta,orden)').eq('user_id', usuario.id).order('creado_en', { ascending: false }),
+    sb.rpc('favoritos_de_mis_anuncios'),
+  ]);
+  const nFav = new Map((fv || []).map(x => [x.anuncio_id, x.total]));
   if (error) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(error.message)}</p></div></section>`; return; }
   const caducado = a => new Date(a.expira_en) <= new Date();
   const proxSubida = a => a.subido_gratis_en ? new Date(new Date(a.subido_gratis_en).getTime() + 864e5) : null;
@@ -641,7 +705,7 @@ async function vistaMisAnuncios() {
         <a href="/anuncio/${a.id}">${img(a, a.fotos)}</a>
         <div>
           <h3>${esc(a.marca)} ${esc(a.modelo)}</h3>
-          <div class="meta" style="color:var(--mute);font-size:14px">${eur(a.precio)} · ${esc(a.provincia)}</div>
+          <div class="meta" style="color:var(--mute);font-size:14px">${eur(a.precio)} · ${esc(a.provincia)} · 👁 ${Number(a.visitas || 0).toLocaleString('es-ES')} visitas · ♥ ${nFav.get(a.id) || 0} en favoritos</div>
           <span class="estado ${caducado(a) && a.estado === 'activo' ? 'pausado' : esc(a.estado)}">${caducado(a) && a.estado === 'activo' ? 'caducado' : a.estado === 'revision' ? 'en revisión' : esc(a.estado)}</span>
           ${destacado(a) ? '<span class="estado" style="background:var(--yel)">destacado</span>' : ''}
           <span style="font-size:13px;color:var(--mute)"> · ${caducado(a) ? 'caducó' : 'caduca'} el ${new Date(a.expira_en).toLocaleDateString('es-ES')}</span>
@@ -785,6 +849,7 @@ async function router() {
   if (ruta === 'mensajes') return vistaMensajes();
   if (ruta === 'admin') return vistaAdmin();
   if (ruta === 'cuenta') return vistaCuenta();
+  if (ruta === 'favoritos') return vistaFavoritos();
   if (ruta === 'entrar') return usuario ? (location.hash = '#mis-anuncios') : vistaEntrar('entrar');
   if (ruta === 'registro') return vistaEntrar('registro');
   if (ruta === 'nueva-clave') return vistaNuevaClave();
@@ -793,6 +858,7 @@ async function router() {
 
 async function cargarPerfil() {
   perfil = null;
+  await cargarFavoritos();
   if (usuario) { const { data } = await sb.from('perfiles').select('id,nombre,provincia,es_profesional,empresa,logo_url,plan,plan_hasta,es_admin,bloqueado').eq('id', usuario.id).maybeSingle(); perfil = data; }
 }
 
