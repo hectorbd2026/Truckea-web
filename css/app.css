@@ -127,3 +127,5 @@ nav .salir:hover{background:var(--zone)}
 .stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
 .stats b{display:block;font-size:28px;font-family:Barlow Condensed,sans-serif}
 .stats span{font-size:13px;color:var(--mute)}
+
+.tabla-visitas{overflow-x:auto;max-width:460px}.tabla-visitas table{width:100%;border-collapse:collapse;font-size:15px}.tabla-visitas th,.tabla-visitas td{text-align:left;padding:7px 10px;border-bottom:1px solid #e3e6ea}.tabla-visitas th{font-size:13px;color:var(--mute);font-weight:600}

@@ -5,6 +5,19 @@
 const C = window.TRUCKEA_CONFIG;
 const hashInicial = location.hash;
 const sb = window.supabase.createClient(C.url, C.clave);
+
+/* Contador de visitas a la web: sin cookies ni datos personales. Solo guarda en el navegador la fecha
+   de la última visita, para contar a cada visitante una vez al día. */
+(() => {
+  try {
+    if (sessionStorage.getItem('truckea-visita')) return;
+    sessionStorage.setItem('truckea-visita', '1');
+    const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+    const nuevo = localStorage.getItem('truckea-dia') !== hoy;
+    localStorage.setItem('truckea-dia', hoy);
+    sb.rpc('contar_visita_web', { p_nuevo: nuevo }).then(() => {}, () => {});
+  } catch (e) { /* navegador sin almacenamiento */ }
+})();
 const $ = id => document.getElementById(id);
 const vista = $('vista');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -504,6 +517,12 @@ async function vistaAdmin() {
     <div><b>${cuenta('no_vender')}</b><span>ya no lo venden</span></div>
     <div><b>${cuenta('otro')}</b><span>otro motivo</span></div></div>`;
   const { data: cc } = await sb.rpc('admin_como_conocio');
+  const { data: vw } = await sb.rpc('admin_visitas_web', { p_dias: 14 });
+  const fechaCorta = d => new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+  const resumenVisitas = `<h2>Visitas a la web (últimos 14 días)</h2>
+    ${(vw || []).length ? `<div class="tabla-visitas"><table><thead><tr><th>Día</th><th>Personas</th><th>Visitas</th></tr></thead><tbody>
+    ${vw.map(v => `<tr><td>${fechaCorta(v.dia)}</td><td><b>${v.visitantes}</b></td><td>${v.visitas}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub" style="margin-top:6px">Personas: cada navegador cuenta una vez al día. Visitas: cada vez que alguien abre la web.</p>` : '<p class="sub">Todavía no hay visitas contadas.</p>'}`;
   const ORIGENES = { google: 'Google', facebook: 'Facebook', tiktok: 'TikTok', instagram: 'Instagram', whatsapp: 'WhatsApp', conocido: 'Un conocido', cartel: 'Un cartel', otro: 'Otro', sin_respuesta: 'Sin respuesta' };
   const resumenOrigen = `<h2>¿Cómo nos conocieron? (usuarios registrados)</h2><div class="stats">
     ${(cc || []).map(r => `<div><b>${r.usuarios}</b><span>${esc(ORIGENES[r.origen] || r.origen)}${r.ultimos_30_dias ? ` · ${r.ultimos_30_dias} este mes` : ''}</span></div>`).join('') || '<p class="sub">Todavía no hay respuestas.</p>'}</div>`;
@@ -520,6 +539,7 @@ async function vistaAdmin() {
   vista.innerHTML = `<section class="seccion"><div class="wrap admin">
     <h1>Panel de administrador</h1>
     <p class="sub">Solo lo ves tú. Al retirar un anuncio o bloquear a alguien, le llega un email con el motivo.</p>
+    ${resumenVisitas}
     ${resumenOrigen}
     ${resumenBajas}
     <h2>Denuncias pendientes (${den.data.length})</h2>
