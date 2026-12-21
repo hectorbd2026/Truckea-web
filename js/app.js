@@ -897,8 +897,6 @@ function vistaEntrar(modo) {
         <option value="tiktok">TikTok</option>
         <option value="instagram">Instagram</option>
         <option value="whatsapp">Me lo pasaron por WhatsApp</option>
-        <option value="conocido">Me lo dijo un conocido</option>
-        <option value="cartel">Vi un cartel</option>
         <option value="otro">Otro</option>
       </select></label>` : ''}
       ${reg ? '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="acepto" required style="width:auto;min-height:auto;margin-top:4px"> <span>He leído y acepto las <a href="/legal/condiciones.html">condiciones de uso</a> y la <a href="/legal/privacidad.html">política de privacidad</a>.</span></label>' : ''}
