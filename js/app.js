@@ -503,6 +503,10 @@ async function vistaAdmin() {
     <div><b>${cuenta('vendido_otro')}</b><span>vendidos por otro medio</span></div>
     <div><b>${cuenta('no_vender')}</b><span>ya no lo venden</span></div>
     <div><b>${cuenta('otro')}</b><span>otro motivo</span></div></div>`;
+  const { data: cc } = await sb.rpc('admin_como_conocio');
+  const ORIGENES = { google: 'Google', facebook: 'Facebook', tiktok: 'TikTok', instagram: 'Instagram', whatsapp: 'WhatsApp', conocido: 'Un conocido', cartel: 'Un cartel', otro: 'Otro', sin_respuesta: 'Sin respuesta' };
+  const resumenOrigen = `<h2>¿Cómo nos conocieron? (usuarios registrados)</h2><div class="stats">
+    ${(cc || []).map(r => `<div><b>${r.usuarios}</b><span>${esc(ORIGENES[r.origen] || r.origen)}${r.ultimos_30_dias ? ` · ${r.ultimos_30_dias} este mes` : ''}</span></div>`).join('') || '<p class="sub">Todavía no hay respuestas.</p>'}</div>`;
   const err = den.error || rev.error || ult.error;
   if (err) { vista.innerHTML = `<section class="seccion"><div class="wrap"><p class="error">${esc(err.message)}</p></div></section>`; return; }
   const todos = new Map();
@@ -516,6 +520,7 @@ async function vistaAdmin() {
   vista.innerHTML = `<section class="seccion"><div class="wrap admin">
     <h1>Panel de administrador</h1>
     <p class="sub">Solo lo ves tú. Al retirar un anuncio o bloquear a alguien, le llega un email con el motivo.</p>
+    ${resumenOrigen}
     ${resumenBajas}
     <h2>Denuncias pendientes (${den.data.length})</h2>
     ${den.data.length ? den.data.map(d => { const a = d.anuncios; return `<div class="admfila">
@@ -885,6 +890,17 @@ function vistaEntrar(modo) {
       ${reg ? '<label>Nombre o empresa<input id="anombre" required maxlength="80" autocomplete="name"></label>' : ''}
       <label>Email<input id="aemail" type="email" required autocomplete="email"></label>
       <label>Contraseña<input id="aclave" type="password" required minlength="8" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+      ${reg ? `<label>¿Cómo conociste Truckea?<select id="aorigen" required>
+        <option value="">Elige una opción</option>
+        <option value="google">Buscando en Google</option>
+        <option value="facebook">Facebook</option>
+        <option value="tiktok">TikTok</option>
+        <option value="instagram">Instagram</option>
+        <option value="whatsapp">Me lo pasaron por WhatsApp</option>
+        <option value="conocido">Me lo dijo un conocido</option>
+        <option value="cartel">Vi un cartel</option>
+        <option value="otro">Otro</option>
+      </select></label>` : ''}
       ${reg ? '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="acepto" required style="width:auto;min-height:auto;margin-top:4px"> <span>He leído y acepto las <a href="/legal/condiciones.html">condiciones de uso</a> y la <a href="/legal/privacidad.html">política de privacidad</a>.</span></label>' : ''}
       <div id="ares"></div>
       <button class="btn" type="submit">${reg ? 'Crear cuenta' : 'Entrar'}</button>
@@ -896,7 +912,7 @@ function vistaEntrar(modo) {
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     const email = $('aemail').value.trim(), password = $('aclave').value;
     if (reg) {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre: $('anombre').value.trim() }, emailRedirectTo: location.origin + '/' } });
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre: $('anombre').value.trim(), como_conocio: $('aorigen').value }, emailRedirectTo: location.origin + '/' } });
       btn.disabled = false;
       if (error) { res.innerHTML = `<p class="error">${esc(errorTexto(error))}</p>`; return; }
       if (!data.session) { res.innerHTML = `<p class="ok">Te hemos enviado un email a ${esc(email)}. Pulsa el enlace para confirmar tu cuenta y después entra.</p>`; return; }
