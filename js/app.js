@@ -702,7 +702,9 @@ async function vistaPublicar(editId) {
     if (![...$('pm').options].some(o => o.value === a.marca)) $('pm').insertAdjacentHTML('beforeend', `<option>${esc(a.marca)}</option>`);
     $('pm').value = a.marca; cascada(1);
     if (![...$('pmo').options].some(o => o.value === a.modelo)) $('pmo').insertAdjacentHTML('beforeend', `<option>${esc(a.modelo)}</option>`);
-    $('pmo').value = a.modelo; $('pb').value = a.carroceria;
+    $('pmo').value = a.modelo;
+    if (a.carroceria && ![...$('pb').options].some(o => o.value === a.carroceria)) $('pb').insertAdjacentHTML('beforeend', `<option>${esc(a.carroceria)}</option>`);
+    $('pb').value = a.carroceria;
     $('py').value = a.anio ?? ''; $('pkm').value = a.km ?? ''; $('pp').value = a.precio; $('ppr').value = a.provincia;
     $('pf').value = a.combustible ?? ''; $('ptel').value = a.telefono ?? ''; $('pd').value = a.descripcion ?? '';
   } else {
