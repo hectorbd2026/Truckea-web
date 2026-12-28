@@ -139,10 +139,10 @@ nav .salir:hover{background:var(--zone)}
 .visor::backdrop{background:rgba(5,10,20,.96)}
 .visor[open]{display:flex;align-items:center;justify-content:center}
 .visor img{max-width:100vw;max-height:100vh;object-fit:contain;display:block}
-.vcerrar,.vflecha{position:fixed;border:0;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.vcerrar,.vflecha{position:fixed;border:0;background:rgba(0,0,0,.55);box-shadow:0 0 0 1px rgba(255,255,255,.25);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .vcerrar{top:14px;right:14px;width:46px;height:46px;border-radius:23px;font-size:22px}
 .vflecha{top:50%;transform:translateY(-50%);width:52px;height:52px;border-radius:26px;font-size:36px;line-height:1}
 .vflecha.ant{left:14px}.vflecha.sig{right:14px}
-.vcerrar:hover,.vflecha:hover{background:rgba(255,255,255,.28)}
+.vcerrar:hover,.vflecha:hover{background:rgba(0,0,0,.8)}
 .vcont{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);color:#fff;font-size:15px;background:rgba(0,0,0,.45);padding:4px 12px;border-radius:14px}
 @media (max-width:640px){.vflecha{width:42px;height:42px;font-size:30px}.vflecha.ant{left:6px}.vflecha.sig{right:6px}}
