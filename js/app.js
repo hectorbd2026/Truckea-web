@@ -616,6 +616,8 @@ async function vistaPublicar(editId) {
       <label>Categoría<select id="pc" required>${catKeys.map(k => `<option value="${k}">${esc(CATS[k].s)}</option>`).join('')}</select></label>
       <label>Marca<select id="pm" required></select></label>
       <label>Modelo<select id="pmo" required></select></label>
+      <label id="pmOL" hidden>¿Qué marca es?<input id="pmO" maxlength="40" placeholder="Escribe la marca"></label>
+      <label id="pmoOL" hidden>¿Qué modelo es?<input id="pmoO" maxlength="60" placeholder="Escribe el modelo"></label>
       <label id="pbL">Carrocería<select id="pb" required></select></label>
       <label>Año<input id="py" type="number" min="1950" max="${new Date().getFullYear() + 1}" required placeholder="2019"></label>
       <label id="pkmL">Kilómetros<input id="pkm" type="number" min="0" step="1000" placeholder="350000"></label>
@@ -633,14 +635,22 @@ async function vistaPublicar(editId) {
   const cascada = nivel => {
     const c = $('pc').value, br = BRANDS[c];
     if (nivel < 1) {
-      $('pm').innerHTML = opts(Object.keys(br).sort((x, y) => x.localeCompare(y, 'es')), 'Elige marca');
+      $('pm').innerHTML = opts(Object.keys(br).sort((x, y) => x.localeCompare(y, 'es')), 'Elige marca') + '<option value="__otra">Otra marca…</option>';
       $('pb').innerHTML = opts(CATS[c].bodies, 'Elige');
       $('pbL').firstChild.textContent = CATS[c].t;
       $('pkmL').hidden = c === 'remolque'; $('pfL').hidden = c === 'remolque';
     }
-    const m = $('pm').value;
-    $('pmo').innerHTML = opts(m ? br[m] : [], m ? 'Elige modelo' : 'Elige antes la marca');
+    const m = $('pm').value, otra = m === '__otra';
+    $('pmo').innerHTML = otra ? '<option value="__otro">Otro modelo…</option>'
+      : opts(m ? (br[m] || []) : [], m ? 'Elige modelo' : 'Elige antes la marca') + (m ? '<option value="__otro">Otro modelo…</option>' : '');
+    otroModelo();
   };
+  const otroModelo = () => {
+    const otra = $('pm').value === '__otra', otro = $('pmo').value === '__otro';
+    $('pmOL').hidden = !otra; $('pmO').required = otra;
+    $('pmoOL').hidden = !otro; $('pmoO').required = otro;
+  };
+  $('pmo').onchange = otroModelo;
   $('pc').onchange = () => cascada(0);
   $('pm').onchange = () => cascada(1);
   if (a) {
@@ -687,7 +697,7 @@ async function vistaPublicar(editId) {
     e.preventDefault();
     const c = $('pc').value;
     const datos = {
-      categoria: c, marca: $('pm').value, modelo: $('pmo').value, carroceria: $('pb').value,
+      categoria: c, marca: $('pm').value === '__otra' ? $('pmO').value.trim() : $('pm').value, modelo: $('pmo').value === '__otro' ? $('pmoO').value.trim() : $('pmo').value, carroceria: $('pb').value,
       anio: +$('py').value || null, km: c === 'remolque' || $('pkm').value === '' ? null : +$('pkm').value,
       precio: +$('pp').value, provincia: $('ppr').value, combustible: c === 'remolque' ? null : ($('pf').value || null),
       telefono: $('ptel').value.trim() || null, descripcion: $('pd').value.trim()
