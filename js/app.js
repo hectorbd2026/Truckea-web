@@ -25,6 +25,33 @@ const eur = n => Number(n).toLocaleString('es-ES') + ' €';
 const kmf = n => n == null ? '' : Number(n).toLocaleString('es-ES') + ' km';
 const opts = (arr, first) => (first ? `<option value="">${esc(first)}</option>` : '') + arr.map(v => `<option>${esc(v)}</option>`).join('');
 const catKeys = Object.keys(CATS);
+/* Visor de fotos a pantalla completa (al pinchar en la foto del anuncio) */
+function abrirVisor(urls, i, titulo, alCambiar) {
+  let d = document.getElementById('visor');
+  if (!d) {
+    d = document.createElement('dialog'); d.id = 'visor'; d.className = 'visor';
+    d.innerHTML = `<img alt=""><button type="button" class="vcerrar" aria-label="Cerrar">✕</button>
+      <button type="button" class="vflecha ant" aria-label="Foto anterior">‹</button><button type="button" class="vflecha sig" aria-label="Foto siguiente">›</button><div class="vcont"></div>`;
+    document.body.appendChild(d);
+  }
+  const img = d.querySelector('img'), cont = d.querySelector('.vcont');
+  const ir = k => {
+    i = (k + urls.length) % urls.length; img.src = urls[i]; img.alt = `${titulo} · foto ${i + 1}`;
+    cont.textContent = `${i + 1} / ${urls.length}`; if (alCambiar) alCambiar(i);
+  };
+  const varias = urls.length > 1;
+  d.querySelectorAll('.vflecha').forEach(b => b.hidden = !varias); cont.hidden = !varias;
+  d.onclick = e => {
+    if (e.target.closest('.ant')) return ir(i - 1);
+    if (e.target.closest('.sig')) return ir(i + 1);
+    if (e.target.closest('.vcerrar') || e.target === d) d.close();
+  };
+  d.onkeydown = e => { if (e.key === 'ArrowLeft') ir(i - 1); if (e.key === 'ArrowRight') ir(i + 1); };
+  let x0 = null;
+  d.ontouchstart = e => { x0 = e.touches[0].clientX; };
+  d.ontouchend = e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (varias && Math.abs(dx) > 50) ir(dx < 0 ? i + 1 : i - 1); };
+  ir(i); d.showModal();
+}
 const fotoURL = ruta => sb.storage.from('fotos').getPublicUrl(ruta).data.publicUrl;
 const colorDe = id => ['#f4f4f2','#1450d2','#0e1b33','#6c7a86','#e8b21a','#c8321b'][parseInt(String(id).slice(0, 2), 16) % 6];
 const ahoraISO = () => new Date().toISOString();
@@ -311,7 +338,24 @@ async function vistaAnuncio(id) {
     </div>
   </div></section>`;
   const minis = $('minis');
-  if (minis) minis.onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = fotos[+b.dataset.i]; $('grande').innerHTML = `<img src="${esc(fotoURL(f.ruta))}" alt="${esc(a.marca + ' ' + a.modelo)}">`; minis.querySelectorAll('button').forEach(x => x.setAttribute('aria-current', x === b)); };
+  let actual = 0;
+  const altF = esc(a.marca + ' ' + a.modelo);
+  const verFoto = i => {
+    actual = (i + fotos.length) % fotos.length;
+    $('grande').innerHTML = `<img src="${esc(fotoURL(fotos[actual].ruta))}" alt="${altF}">`
+      + (fotos.length > 1 ? `<button type="button" class="gflecha ant" aria-label="Foto anterior">‹</button><button type="button" class="gflecha sig" aria-label="Foto siguiente">›</button>` : '')
+      + `<button type="button" class="gampliar" aria-label="Ver foto en grande">⤢</button>`;
+    if (minis) minis.querySelectorAll('button').forEach((x, k) => x.setAttribute('aria-current', k === actual));
+  };
+  if (fotos.length) {
+    verFoto(0);
+    $('grande').onclick = e => {
+      if (e.target.closest('.ant')) return verFoto(actual - 1);
+      if (e.target.closest('.sig')) return verFoto(actual + 1);
+      abrirVisor(fotos.map(f => fotoURL(f.ruta)), actual, a.marca + ' ' + a.modelo, verFoto);
+    };
+  }
+  if (minis) minis.onclick = e => { const b = e.target.closest('button'); if (b) verFoto(+b.dataset.i); };
   const cf = $('cform');
   if (cf) {
     if (perfil && perfil.nombre) $('cnombre').value = perfil.nombre;
