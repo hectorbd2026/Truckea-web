@@ -1,10 +1,37 @@
 {
   "cleanUrls": false,
   "rewrites": [
-    { "source": "/anuncio/:id", "destination": "/index.html" },
-    { "source": "/sitemap.xml", "destination": "https://rdbwvkzjivknmzadffua.supabase.co/functions/v1/sitemap" }
+    {
+      "source": "/anuncio/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(facebookexternalhit|facebot|meta-externalagent|whatsapp|twitterbot|telegrambot|linkedinbot|slackbot|discordbot|pinterest|skypeuripreview).*"
+        }
+      ],
+      "destination": "/api/anuncio-og?id=:id"
+    },
+    {
+      "source": "/anuncio/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "https://rdbwvkzjivknmzadffua.supabase.co/functions/v1/sitemap"
+    }
   ],
   "redirects": [
-    { "source": "/:path*", "has": [{ "type": "host", "value": "truckea-web.vercel.app" }], "destination": "https://www.truckea.es/:path*", "permanent": true }
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "truckea-web.vercel.app"
+        }
+      ],
+      "destination": "https://www.truckea.es/:path*",
+      "permanent": true
+    }
   ]
 }
