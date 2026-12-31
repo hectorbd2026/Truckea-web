@@ -1093,3 +1093,6 @@ sb.auth.onAuthStateChange(async (evento, sesion) => {
 });
 addEventListener('hashchange', router);
 })();
+
+/* Felicitación de Año Nuevo: se quita sola después de Reyes */
+{ const f = document.getElementById('fiesta'); if (f && Date.now() < Date.parse('2027-01-07T00:00:00+01:00')) f.hidden = false; }

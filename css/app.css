@@ -146,3 +146,7 @@ nav .salir:hover{background:var(--zone)}
 .vcerrar:hover,.vflecha:hover{background:rgba(0,0,0,.8)}
 .vcont{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);color:#fff;font-size:15px;background:rgba(0,0,0,.45);padding:4px 12px;border-radius:14px}
 @media (max-width:640px){.vflecha{width:42px;height:42px;font-size:30px}.vflecha.ant{left:6px}.vflecha.sig{right:6px}}
+/* Felicitación de Año Nuevo */
+.fiesta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 18px;padding:9px 20px;background:#ffc21a;color:#0e1b33;font-weight:600;text-align:center;line-height:1.35}
+.fiesta[hidden]{display:none}
+.fiesta b{font:italic 800 32px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
