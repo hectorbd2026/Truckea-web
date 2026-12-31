@@ -1,5 +1,6 @@
 {
   "cleanUrls": false,
+  "functions": { "api/anuncio.js": { "includeFiles": "index.html" } },
   "rewrites": [
     {
       "source": "/anuncio/:id",
@@ -14,7 +15,7 @@
     },
     {
       "source": "/anuncio/:id",
-      "destination": "/index.html"
+      "destination": "/api/anuncio?id=:id"
     },
     {
       "source": "/sitemap.xml",
